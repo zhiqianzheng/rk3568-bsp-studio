@@ -145,7 +145,7 @@ Item {
             Text {
                 color: "#aeccdf"
                 font.pixelSize: 18
-                text: ["YOLOv8n · NPU", aiRunner.gestureNpu ? "HaGRID · NPU" : "MediaPipe · CPU", "Vosk Mandarin · CPU"][panel.task]
+                text: ["YOLOv8n · NPU", aiRunner.gestureNpu ? "HaGRID · NPU" : "MediaPipe · CPU", "中英自动识别 · CPU"][panel.task]
             }
             Action {
                 objectName: "gestureEngine"

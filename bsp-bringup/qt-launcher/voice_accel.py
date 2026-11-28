@@ -24,11 +24,9 @@ def read_exact(stream, length):
 def serve(path, model_root):
     import numpy as np
     import sherpa_onnx as so
-    from vosk import Model, SetLogLevel
-    from voice_stream import recognize
+    from voice_stream import load_model, recognize
 
-    SetLogLevel(-1)
-    asr = Model(str(model_root / "voice/vosk-model-small-cn-0.22"))
+    asr = load_model(Path.home() / ".local/share/rk3568-voice/models/zh-en")
     model = Path.home() / ".local/share/rk3568-voice/models/melo-zh"
     melo = (model / "model.onnx").is_file()
     if not melo:

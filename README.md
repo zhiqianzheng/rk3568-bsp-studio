@@ -14,7 +14,7 @@
 | 2 · 网络、显示和摄像头 | 调试以太网 PHY、链路协商与实际收发，区分 Link Up 和 ARP 可用性。点亮 EK79007 DSI 屏，校正 GT911 触摸方向；接入 OV8858、CSI 和 ISP，处理预览偏色、亮部紫块与显示比例。 |
 | 3 · 无线和设备管理 | 配置 Mini PCIe 供电、复位与引脚复用，适配 RTL8852BE 的 Wi-Fi 和蓝牙。Qt 提供 Wi-Fi 连接、热点、网络测试、蓝牙扫描配对、连接状态和设备信息。板端支持 SSH。 |
 | 4 · 外设和交互 | 将颜色、温湿度、六轴、霍尔、超声波、NFC、连续旋转舵机和 RGB 灯带接入 Qt。PN532 刷卡自动上报，可做签到和播报。指纹、北斗、热敏打印、SATA 和手柄都有对应入口；每个模块的实测范围见接线复核表。 |
-| 5 · 边缘 AI | YOLOv8n 在 RK3568 NPU 上进行目标检测，Qt 展示检测框、中文类别及置信度。手势识别有 HaGRID NPU 路径和 MediaPipe CPU 路径；普通话识别使用 Vosk。另有 AI 生图、壁纸图库和打印入口。 |
+| 5 · 边缘 AI | YOLOv8n 在 RK3568 NPU 上进行目标检测，Qt 展示检测框、中文类别及置信度。手势识别有 HaGRID NPU 路径和 MediaPipe CPU 路径；语音识别使用流式中英双语 Zipformer，支持同一句内混说。另有 AI 生图、壁纸图库和打印入口。 |
 | 6 · 音视频与桌面 | 增加触屏中文拼音、时间天气、桌面与开机壁纸、终端、FC 与触屏游戏。落雪音乐和哔哩哔哩从 SD 卡启动，落雪启动中即可返回首页，SD 卡加载和播放会在后台继续。再次打开会回到同一窗口，顶栏音符菜单和任务管理器均可退出落雪。板载扬声器、耳机和蓝牙音箱可切换，共用顶栏音量控制。 |
 | 7 · 语音、远程和系统控制 | Codex 聊天支持持续监听、暂停、文字记录、语音回复和重播；录放硬件统一使用 44.1 kHz，识别输入转换为 16 kHz。浏览器可查看 Qt 画面并发送触摸操作，终端与 Codex 对话页仅在板端显示。右上角任务管理器可结束应用，电源菜单提供关机、重启和挂起到内存。 |
 
@@ -39,6 +39,8 @@
 | ![任务管理器](docs/screenshots/tasks.jpg) | ![电源菜单](docs/screenshots/power.jpg) |
 
 ### Codex 对话与板端终端
+
+板端 Codex、AI 生图听写及「AI 模型 → 语音识别」共用中英双语识别。重新部署时取 [sherpa-onnx 官方模型包](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2) 根目录的 INT8 encoder、普通 decoder、INT8 joiner 和 tokens.txt，依次存为 `encoder.onnx`、`decoder.onnx`、`joiner.onnx`、`tokens.txt`。板端目录为 `/opt/edge-ai/mandarin-tts/zh-en/`，该目录的 `runtime/` 使用 Debian ARM64 Python 3.11 对应的 sherpa-onnx 与 sherpa-onnx-core 1.12.26、NumPy 1.26.4。电脑加速服务使用相同模型，放在 `~/.local/share/rk3568-voice/models/zh-en/`。
 
 | Codex 语音页 · 中文问答 | Qt 终端 · 查看内核、Debian 版本和当前用户 |
 |---|---|

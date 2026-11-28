@@ -146,7 +146,7 @@ Item {
         Text {
             anchors.centerIn: parent
             visible: conversation.count === 0
-            text: panel.chat.manual ? (panel.chat.headset ? "轻点耳机键，松开后说，再点发送" : "按住线控键或屏幕按钮说话") : panel.chat.listening ? "正在听，你可以直接说话" : "对话已暂停"
+            text: panel.chat.manual ? (panel.chat.headset ? "轻点耳机键，松开后说，再点发送" : "按住线控键或屏幕按钮说话") : panel.chat.listening ? "正在听，中文和英文都可以" : "对话已暂停"
             color: "#9eb8cd"
             font.family: panel.typeface
             font.pixelSize: 20

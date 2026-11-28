@@ -13,7 +13,7 @@ from ai_labels import COCO, GESTURES
 
 AI_DIR = Path("/opt/edge-ai")
 TASKS = ("yolo", "gesture", "voice")
-LABELS = ("YOLOv8n · NPU", "MediaPipe · CPU", "Vosk · CPU")
+LABELS = ("YOLOv8n · NPU", "MediaPipe · CPU", "Zipformer 中英 · CPU")
 SAMPLES = (AI_DIR / "yolov8/model/bus.jpg", AI_DIR / "gesture/thumb_up.jpg")
 GESTURE_NPU_MODEL = AI_DIR / "gesture/hagrid-yolov10n.rknn"
 DETECTION = re.compile(r"(.+) @ \((-?\d+) (-?\d+) (-?\d+) (-?\d+)\) ([\d.]+)")
@@ -146,6 +146,10 @@ class AiRunner(QObject):
         self.message = ("Loading " if streaming else "Running ") + label + "…"
         self.changed.emit()
         self.timer.start(45000 if streaming else 120000)
+        if index == 2:
+            self.process.start("/usr/bin/python3", [str(Path(__file__).with_name("voice_stream.py")),
+                               "--wav", source or str(AI_DIR / "voice/test_zh.wav")])
+            return
         command = "gesture-npu" if index == 1 and self.use_gesture_npu else TASKS[index]
         arguments = [str(AI_DIR / "run-demo.sh"), command]
         if source:
@@ -210,7 +214,7 @@ class AiRunner(QObject):
 
     def set_result(self, lines):
         if self.task == 2:
-            self.result = "".join(" ".join(lines).split()) or "No speech recognized."
+            self.result = " ".join(lines).strip() or "No speech recognized."
             return
 
         names = COCO if self.task == 0 else GESTURES
