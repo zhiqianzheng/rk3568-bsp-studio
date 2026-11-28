@@ -121,6 +121,7 @@ class CodexVoice(QObject):
 
     def move(self, phase, status, timeout=0):
         self.deadline.stop()
+        self.hands.protect_reply(self.phase, phase)
         self.phase, self.status = phase, status
         if timeout:
             self.deadline.start(timeout)
@@ -738,4 +739,6 @@ class CodexVoice(QObject):
     def shutdown(self):
         self.local_command.cancel()
         self.close_session()
+        if self.hands.gate:
+            self.hands.gate.close()
         self.temp.cleanup()

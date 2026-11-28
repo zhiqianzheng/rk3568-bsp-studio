@@ -6,6 +6,7 @@ import re
 import time
 from PyQt5.QtCore import QObject, QProcess, QTimer
 from PyQt5.QtNetwork import QLocalSocket
+from voice_gate import SpeechGate
 
 
 class HandsFree(QObject):
@@ -13,6 +14,8 @@ class HandsFree(QObject):
         super().__init__(voice)
         self.voice = voice
         self.enabled = self.manual = False
+        self.gate = None
+        self.block_until = 0.0
         self.source = None
         self.partial = ""
         self.followups = []
@@ -39,13 +42,22 @@ class HandsFree(QObject):
         if not self.live() or self.capture.state() != QProcess.NotRunning:
             return
         from codex_voice import APP
+        try:
+            if self.gate is None:
+                self.gate = SpeechGate()
+            else:
+                self.gate.reset()
+        except (OSError, AttributeError, RuntimeError):
+            self.voice.status = "免提人声检测未就绪，可切换线控录音。"
+            self.voice.changed.emit()
+            return
         self.switch_source()
         mic = "Hands Free Mic" if self.voice.headset else "Main Mic"
         self.capture.start("/bin/sh", [str(APP / "codex-voice-audio"), "listen", mic])
         self.voice.changed.emit()
 
     def switch_source(self):
-        if not self.live():
+        if not self.live() or self.blocked():
             return
         v = self.voice
         dest = v.remote if v.accelerate and v.remote.state() == QLocalSocket.ConnectedState else v.decoder
@@ -83,22 +95,43 @@ class HandsFree(QObject):
             self.retry.start()
             self.voice.changed.emit()
 
+    def blocked(self):
+        v = self.voice
+        return (v.awaiting_reply or v.phase in ("waiting", "playing", "synthesizing")
+                or time.monotonic() < self.block_until)
+
+    def protect_reply(self, old_phase, new_phase):
+        busy = ("waiting", "playing", "synthesizing")
+        if not self.live():
+            return
+        if new_phase in busy and old_phase not in busy:
+            self.cancel_segment()
+            self.followups.clear()
+            if self.gate:
+                self.gate.reset()
+        if old_phase in busy and new_phase not in busy:
+            self.block_until = time.monotonic() + .45
+
     def read(self):
         data = bytes(self.capture.readAllStandardOutput())
-        if not data or not self.live():
+        if not data or not self.live() or self.blocked() or self.gate is None:
             return
         self.switch_source()
         if self.source.bytesToWrite() > 192000:
             # 识别器异常阻塞时舍弃积压音频，避免过时的话被发送。
             self.cancel_segment()
             return
-        self.source.write(self.voice.packet(b"D", data))
+        filtered = self.gate.filter(data)
+        if filtered:
+            self.source.write(self.voice.packet(b"D", filtered))
 
     @staticmethod
     def normalized(text):
         return "".join(re.findall(r"[\w]", text.lower()))
 
     def heard(self, text, final):
+        if self.blocked() or self.source is None:
+            return
         self.partial = "" if final else text
         self.voice.changed.emit()
         if not final or not text:
@@ -106,13 +139,12 @@ class HandsFree(QObject):
         value = self.normalized(text)
         now = time.monotonic()
         spoken = "".join(words for until, words in self.recent if until > now)
+        if not value or re.fullmatch(r"[嗯啊呃额哦唔噢]+", value):
+            return
         if spoken and value:
             match = SequenceMatcher(None, value, spoken, autojunk=False)
             if value in spoken or sum(block.size for block in match.get_matching_blocks()) >= .66 * len(value):
                 return
-        v = self.voice
-        if v.phase in ("synthesizing", "playing"):
-            v.stop_audio()
         self.followups.append(text)
         self.drain()
 
