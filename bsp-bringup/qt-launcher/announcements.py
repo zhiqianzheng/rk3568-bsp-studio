@@ -180,7 +180,7 @@ class Announcements(QObject):
 
     def release_sensors(self):
         for device, page in self.temporary:
-            if self.current_page() not in (page, 31):
+            if self.current_page() not in (page, 23, 31):
                 device.set_active(False)
         self.temporary.clear()
         self.collecting = False

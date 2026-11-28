@@ -15,6 +15,7 @@ from PyQt5.QtWidgets import QApplication
 from desktop_controls import DesktopControls
 from ai_panel import AiRunner
 from ambient_sensor import AmbientSensor
+from voice_board import BoardReader
 from announcements import Announcements
 from board_info import BoardInfo
 from bluetooth_settings import BluetoothSettings
@@ -321,6 +322,7 @@ def main():
     engine.rootContext().setContextProperty("announcements", announcements)
     app.aboutToQuit.connect(announcements.shutdown)
     bluetooth_settings = BluetoothSettings()
+    codex_voice.board_reader = BoardReader(board_info, announcements, expansion, settings, bluetooth_settings, weather)
     app.aboutToQuit.connect(music.stop)
     app.aboutToQuit.connect(codex_voice.shutdown)
     app.aboutToQuit.connect(servo_color.close_page)

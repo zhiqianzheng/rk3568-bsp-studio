@@ -20,7 +20,7 @@
 
 ### 板端截图
 
-以下画面取自开发板，已遮去顶栏的网络标识。
+点击截图可查看原图。Codex、终端和 AI 生图三张图使用开发板上的 Qt 组件在独立会话中渲染。
 
 | 外设与环境 | YOLOv8n 板端 NPU 检测结果 |
 |---|---|
@@ -29,6 +29,20 @@
 | ![落雪音乐播放《慌啥子嘛（赵本山版）》](docs/screenshots/music.jpg) | ![触屏井字棋从开局到胜负揭晓](docs/screenshots/games.gif) |
 | 任务管理器 | 电源操作 |
 | ![任务管理器](docs/screenshots/tasks.jpg) | ![电源菜单](docs/screenshots/power.jpg) |
+
+### Codex 对话与板端终端
+
+| Codex 语音页 · 中文问答 | Qt 终端 · 查看内核、Debian 版本和当前用户 |
+|---|---|
+| ![Codex 解释 RK3568 的 CPU 和 NPU 分工](docs/screenshots/codex.png) | ![板端终端实际执行 uname、cat 和 whoami](docs/screenshots/terminal.png) |
+
+语音和文字共用同一对话入口。问“现在温湿度多少”，Codex 会向 Qt 请求 DHT11 实测值。也可以查询内存、内核、网络和外设状态，或联网查询天气及近期新闻。
+
+### AI 生图
+
+在「画面描述」输入桂林山水、晨雾和竹筏，板端生图程序生成了下图。左侧是实际提示词，右侧是适配横屏的水彩预览。
+
+![AI 生图页面展示桂林漓江水彩画与对应提示词](docs/screenshots/image.png)
 
 ## 首页外设总览
 

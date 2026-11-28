@@ -45,6 +45,7 @@ class CodexVoice(QObject):
         self.active = False
         self.auto_speak = True
         self.headset = True
+        self.board_reader = None
         self.last_reply = ""
         self.pending_prompt = ""
         self.thread = ""
@@ -456,7 +457,7 @@ class CodexVoice(QObject):
         self.codex.write((json.dumps(data, ensure_ascii=False) + "\n").encode())
 
     def initialize(self):
-        self.rpc("initialize", {"clientInfo": {"name": "rk3568_voice", "title": "RK3568 Codex Voice", "version": "1.0"}})
+        self.rpc("initialize", {"capabilities": {"experimentalApi": True}, "clientInfo": {"name": "rk3568_voice", "title": "RK3568 Codex Voice", "version": "1.0"}})
 
     def send_turn(self):
         self.rpc("turn/start", {"threadId": self.thread, "effort": "low",
@@ -470,7 +471,21 @@ class CodexVoice(QObject):
                 continue
             if not isinstance(event, dict):
                 continue
-            if "method" in event and "id" in event:
+            if event.get("method") == "item/tool/call" and "id" in event:
+                params = event.get("params") or {}
+                request_id, thread = event["id"], self.thread
+                def answer(data, success, request_id=request_id, thread=thread):
+                    if self.thread == thread and self.codex.state() == QProcess.Running:
+                        result = {"success": success, "contentItems": [{"type": "inputText", "text": json.dumps(data, ensure_ascii=False)}]}
+                        self.codex.write((json.dumps({"id": request_id, "result": result}) + "\n").encode())
+                args = params.get("arguments")
+                group = args.get("group") if isinstance(args, dict) else None
+                if (self.board_reader and params.get("tool") == "read_board" and params.get("threadId") == thread
+                        and group in ("environment", "peripherals", "system", "all")):
+                    self.board_reader.read(group, answer)
+                else:
+                    answer("无法读取指定项目", False)
+            elif "method" in event and "id" in event:
                 # The chat never grants interactive shell/tool approvals.
                 response = {"id": event["id"], "error": {"code": -32601, "message": "Unsupported in voice chat"}}
                 self.codex.write((json.dumps(response) + "\n").encode())
@@ -493,7 +508,13 @@ class CodexVoice(QObject):
             self.rpc("initialized", {}, expect=False)
             self.rpc("thread/start", {
                 "cwd": HOME, "approvalPolicy": "never", "sandbox": "read-only", "ephemeral": True,
-                "developerInstructions": "你在和用户用语音聊天。用日常说话的口吻直接接对方的话，先回应他刚说的重点。一般一两句话就停，让他接话；复杂问题再按需要展开。避免每次都说好的、总结或反问，不用书面套话和 Markdown。只对话，不调用工具。",
+                "config": {"web_search": "live"},
+                "dynamicTools": [{"type": "function", "name": "read_board",
+                                  "description": "查询本台 RK3568 当前实测状态。环境温湿度用 environment；其他传感器、执行器、网络用 peripherals；系统、内存、存储、默认城市用 system。",
+                                  "inputSchema": {"type": "object", "properties": {"group": {"type": "string",
+                                      "enum": ["environment", "peripherals", "system", "all"]}}, "required": ["group"],
+                                      "additionalProperties": False}}] if self.board_reader else [],
+                "developerInstructions": "你在和用户用语音聊天。用日常说话的口吻直接接对方的话，先回应他刚说的重点。一般一两句话就停，让他接话；复杂问题再按需要展开。避免每次都说好的、总结或反问，不用书面套话和 Markdown。用户问板子当前状态时，每次调用 read_board 获取新数据，说明单位。采样失败就说明哪项缺数，不猜测。天气、新闻和其他时效问题主动联网查询，注明地点、日期和来源；天气缺少地点时先读取系统中的天气城市，再按需询问。仅在当前查询确实需要时读取设备数据。",
             })
         elif method == "thread/start":
             self.thread = result.get("thread", {}).get("id", "")
