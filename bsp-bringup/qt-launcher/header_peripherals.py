@@ -499,7 +499,7 @@ class Pn532Protocol:
         try:
             return self.exchange(instruction, parameters, wake)
         except TimeoutError:
-            if instruction not in (0x14, 0x02, 0x32, 0x4A):
+            if instruction not in (0x14, 0x02, 0x32):
                 raise
             return self.exchange(instruction, parameters, wake)
 
@@ -690,7 +690,16 @@ class NfcReader(QObject):
             last_uid = ""
             misses = 0
             while not self.cancel.is_set():
-                target = bus.command(0x4A, b"\x01\x00")
+                try:
+                    target = bus.command(0x4A, b"\x01\x00")
+                except TimeoutError:
+                    # 寻卡超时时取消射频命令，再独立确认模块仍能通信。
+                    os.write(fd, bus.ACK)
+                    tty.tcdrain(fd)
+                    self.cancel.wait(0.05)
+                    if bus.command(0x02) != info:
+                        raise ValueError("寻卡超时，固件应答异常")
+                    continue
                 if target == b"\x00":
                     misses += 1
                     if misses >= 2:
