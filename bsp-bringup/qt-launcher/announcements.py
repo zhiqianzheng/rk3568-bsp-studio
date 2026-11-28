@@ -21,7 +21,13 @@ def cpu_ticks():
     return sum(ticks), sum(ticks[3:5])
 
 
+FEEDBACK_AUDIO = Path(__file__).with_name("recognition-audio")
+RECORDED = {"已读卡。": "card.wav", "指纹识别成功。": "fingerprint.wav",
+            "读到一张新卡。请到签到簿登记姓名。": "unknown.wav"}
+
+
 class Announcements(QObject):
+    successNotice = pyqtSignal(str, str)
     changed = pyqtSignal()
 
     def __init__(self, ambient, color, motion, hall, gnss, ultrasonic, fingerprint,
@@ -53,6 +59,7 @@ class Announcements(QObject):
         self.deadline.timeout.connect(lambda: self.fail("语音处理超时"))
         self.stage = ""
         self.current_kind = ""
+        self.current_phrase = ""
         self.sensor_timer = QTimer(self, singleShot=True, interval=3200)
         self.sensor_timer.timeout.connect(self.describe_sensors)
         self.system_timer = QTimer(self, singleShot=True, interval=600)
@@ -82,11 +89,21 @@ class Announcements(QObject):
             self.queue.extend(jobs)
         self.next_phrase()
 
+    def card_file(self, job):
+        return Path(__file__).with_name(".recognition-cache") / (hashlib.sha256(job[1].encode()).hexdigest() + ".wav")
+
+    def recorded(self, job):
+        if job[0] == "card":
+            path = FEEDBACK_AUDIO / RECORDED[job[1]] if job[1] in RECORDED else self.card_file(job)
+            if path.is_file():
+                return str(path)
+        return None
+
     def prepare(self):
         if self.synthesizing is not None:
             return
         for kind, phrase in self.queue:
-            if (kind, phrase) in self.ready:
+            if (kind, phrase) in self.ready or self.recorded((kind, phrase)):
                 continue
             if kind == "sensors" and sensor_speech.available(phrase):
                 continue
@@ -102,7 +119,7 @@ class Announcements(QObject):
         if self.stage == "playback" or not self.queue:
             return
         job = self.queue[0]
-        if job not in self.ready and (job[0] != "sensors" or not sensor_speech.available(job[1])):
+        if job not in self.ready and not self.recorded(job) and (job[0] != "sensors" or not sensor_speech.available(job[1])):
             # 动态数值正在合成，先播独立的设备状态，避免空等。
             job = next((item for item in self.queue if job[0] == "sensors" and item[0] == "sensors"
                         and item[1].startswith(("灯带", "摄像头", "已发现打印", "未发现打印"))
@@ -113,10 +130,13 @@ class Announcements(QObject):
                 self.deadline.start()
                 return
         self.queue.remove(job)
-        self.current_kind, phrase = job
+        self.current_kind, self.current_phrase = job
+        phrase = self.current_phrase
         if job in self.ready:
             path = self.ready[job]
             self.ready.move_to_end(job)
+        elif self.recorded(job):
+            path = self.recorded(job)
         else:
             path = str(Path(self.temp.name) / "sensor.wav")
             sensor_speech.render(phrase, path)
@@ -136,6 +156,21 @@ class Announcements(QObject):
             digest = hashlib.sha256(repr(job).encode()).hexdigest()
             path = str(Path(self.temp.name) / (digest + ".wav"))
             os.replace(self.wave, path)
+            if job[0] == "card" and job[1] not in RECORDED:
+                dest = self.card_file(job)
+                try:
+                    dest.parent.mkdir(mode=0o700, exist_ok=True)
+                    with tempfile.NamedTemporaryFile(dir=dest.parent) as tmp:
+                        with open(path, "rb") as src:
+                            shutil.copyfileobj(src, tmp)
+                        tmp.flush()
+                        # 同一文件系统原子发布，读者只会看到完整音频。
+                        if not dest.exists():
+                            os.link(tmp.name, dest)
+                    for old in sorted(dest.parent.glob("*.wav"), key=lambda f: f.stat().st_mtime, reverse=True)[64:]:
+                        old.unlink(missing_ok=True)
+                except OSError:
+                    pass  # 缓存目录不可写时仍使用本次会话的音频。
             self.ready[job] = path
             if len(self.ready) > 48:
                 _, oldest = self.ready.popitem(last=False)
@@ -198,27 +233,46 @@ class Announcements(QObject):
         self.stage = ""
         self.queue.clear()
         self.synthesizing = None
-        for process in (self.player, self.tts):
-            if process.state() != QProcess.NotRunning:
-                if process is self.player and process.processId() > 0:
-                    try:
-                        os.killpg(process.processId(), signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass  # 辅助进程可能尚未创建独立进程组。
-                process.kill()
-                process.waitForFinished(1000)
+        self.stop_player()
+        if self.tts.state() != QProcess.NotRunning:
+            self.tts.kill()
+            self.tts.waitForFinished(1000)
+
+    def stop_player(self):
+        if self.player.state() != QProcess.NotRunning:
+            if self.player.processId() > 0:
+                try:
+                    os.killpg(self.player.processId(), signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            self.player.kill()
+            self.player.waitForFinished(1000)
+
+    def recognition(self, title, detail, phrases):
+        self.successNotice.emit(title, detail)
+        if self.stage == "playback" and self.current_kind in ("sensors", "system"):
+            # 识别优先，随后从被打断的短句继续播报。
+            self.queue.appendleft((self.current_kind, self.current_phrase))
+            self.stage = ""
+            self.deadline.stop()
+            self.stop_player()
+        self.submit("card", phrases)
+
+    def fingerprint_matched(self, slot):
+        self.recognition("指纹识别成功", f"模板 ID {slot}", ["指纹识别成功。"])
 
     @pyqtSlot(str)
     def card(self, message):
         if message.startswith("发现新卡 "):
-            speech = "读到一张新卡。请到签到簿登记姓名。"
-        elif message.endswith("签到成功"):
-            speech = message.rsplit(" · ", 1)[0] + "，签到成功。"
-        elif message.endswith("今天已签到"):
-            speech = message.rsplit(" · ", 1)[0] + "，今天已经签过到了。"
+            self.recognition("已读取新卡", "请登记姓名", ["读到一张新卡。请到签到簿登记姓名。"])
+        elif message.endswith(("签到成功", "今天已签到")):
+            name = message.rsplit(" · ", 1)[0]
+            fresh = message.endswith("签到成功")
+            speech = name + ("，签到成功。" if fresh else "，今天已经签过到了。")
+            phrases = [speech] if ("card", speech) in self.ready or self.recorded(("card", speech)) else ["已读卡。", speech]
+            self.recognition("刷卡成功", name + (" · 签到成功" if fresh else " · 今天已签到"), phrases)
         else:
-            speech = "这次签到没有保存，请查看屏幕上的提示。"
-        self.submit("card", [speech])
+            self.submit("card", ["这次签到没有保存，请查看屏幕上的提示。"])
 
     @pyqtSlot()
     def system(self):

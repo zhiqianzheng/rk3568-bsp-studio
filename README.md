@@ -79,6 +79,8 @@
 | **EK79007 屏幕与 GT911 触控**<br>![EK79007 屏幕与 GT911 触控](docs/screenshots/hardware/display.jpg)<br>1024 × 600 触屏桌面的亮度调节页。 | **OV8858 摄像头**<br>![OV8858 摄像头](docs/screenshots/hardware/camera.jpg)<br>从 MIPI CSI 实时预览中裁取的一帧局部。 |
 | **RTL8852BE · Wi-Fi**<br>![RTL8852BE · Wi-Fi](docs/screenshots/hardware/wifi.jpg)<br>附近网络与当前连接显示同一热点，HTTPS 公网测试通过。 | **RTL8852BE · 蓝牙**<br>![RTL8852BE · 蓝牙](docs/screenshots/hardware/bt.jpg)<br>扫描附近设备时，Douyin 音箱显示「已连接」。 |
 
+PN532 读卡成功、AS608 指纹匹配成功时，当前 Qt 页面会显示一秒绿色对勾，并用普通话播报。已登记卡片可复用本机缓存的姓名播报，新卡和指纹使用预录短句。重复刷卡会提示当天已签到。
+
 ### 扩展接口页面
 
 | | |

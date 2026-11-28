@@ -319,6 +319,7 @@ def main():
     announcements = Announcements(ambient_sensor, servo_color, motion, hall, gnss, ultrasonic,
                                   fingerprint, nfc, rgb, printer, audio_output, network_status,
                                   lambda: engine.rootObjects()[0].property("page"), app)
+    fingerprint.matched.connect(announcements.fingerprint_matched)
     nfc.notification.connect(announcements.card)
     engine.rootContext().setContextProperty("announcements", announcements)
     app.aboutToQuit.connect(announcements.shutdown)

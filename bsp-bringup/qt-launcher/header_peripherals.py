@@ -235,6 +235,7 @@ class FingerprintProtocol:
 
 
 class FingerprintSensor(QObject):
+    matched = pyqtSignal(int)
     changed = pyqtSignal()
     status_text = pyqtSignal(str)
     finished = pyqtSignal(str, int, int)
@@ -309,6 +310,7 @@ class FingerprintSensor(QObject):
                 if result[0] == 0:
                     slot, score = struct.unpack("!HH", result[1:])
                     message = f"匹配到模板 ID {slot}，匹配分值 {score}"
+                    self.matched.emit(slot)
                 elif result[0] == 9:
                     message = "未匹配到已录入的指纹"
                 else:

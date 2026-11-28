@@ -124,10 +124,56 @@ Window {
         Timer { id: noticeTimer; interval: 4500; onTriggered: cardNotice.visible=false }
         Connections { target: nfcReader
             function onNotification(message) {
-                if (window.page === 15) return
+                if (window.page === 15 || message.indexOf("发现新卡 ") === 0 ||
+                    message.endsWith("签到成功") || message.endsWith("今天已签到")) return
                 noticeText.text = message
                 cardNotice.visible = true
                 noticeTimer.restart()
+            }
+        }
+    }
+
+    Rectangle {
+        id: recognitionNotice
+        objectName: "recognitionNotice"
+        anchors.centerIn: parent
+        z: 1000
+        visible: false
+        width: Math.min(parent.width - 32, Math.max(260, recognitionDetail.implicitWidth + 96))
+        height: 98
+        radius: 18
+        color: "#113d37"
+        border.color: "#69e1af"
+        Row {
+            anchors.centerIn: parent
+            spacing: 16
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 48; height: 48; radius: 24; color: "#68e1ab"
+                Canvas {
+                    anchors.fill: parent
+                    onPaint: {
+                        var ctx = getContext("2d")
+                        ctx.beginPath(); ctx.moveTo(12, 25); ctx.lineTo(21, 33); ctx.lineTo(37, 15)
+                        ctx.lineWidth = 5; ctx.lineCap = "round"; ctx.lineJoin = "round"
+                        ctx.strokeStyle = "#123d32"; ctx.stroke()
+                    }
+                }
+            }
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                Text { id: recognitionTitle; color: "white"; font.family: window.menuFont; font.pixelSize: 25; font.bold: true }
+                Text { id: recognitionDetail; width: Math.min(implicitWidth, recognitionNotice.width - 90)
+                    elide: Text.ElideRight; textFormat: Text.PlainText; color: "#cdf4e4"; font.family: window.menuFont; font.pixelSize: 17 }
+            }
+        }
+        Timer { id: recognitionTimer; interval: 1000; onTriggered: recognitionNotice.visible = false }
+        Connections { target: announcements
+            function onSuccessNotice(title, detail) {
+                recognitionTitle.text = title
+                recognitionDetail.text = detail
+                recognitionNotice.visible = true
+                recognitionTimer.restart()
             }
         }
     }
