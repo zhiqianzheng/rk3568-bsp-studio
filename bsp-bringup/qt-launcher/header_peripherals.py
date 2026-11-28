@@ -171,8 +171,6 @@ class FingerprintProtocol:
     def __init__(self, fd, cancel):
         self.fd = fd
         self.cancel = cancel
-        # HSU 字节流属于串口会话，半帧必须保留到下一次收包。
-        self.received = bytearray()
 
     def command(self, instruction, args=b""):
         if self.cancel.is_set():
