@@ -171,6 +171,8 @@ class FingerprintProtocol:
     def __init__(self, fd, cancel):
         self.fd = fd
         self.cancel = cancel
+        # HSU 字节流属于串口会话，半帧必须保留到下一次收包。
+        self.received = bytearray()
 
     def command(self, instruction, args=b""):
         if self.cancel.is_set():
@@ -494,6 +496,8 @@ class Pn532Protocol:
     def __init__(self, fd, cancel):
         self.fd = fd
         self.cancel = cancel
+        # HSU 字节流属于串口会话，半帧必须保留到下一次收包。
+        self.received = bytearray()
 
     def command(self, instruction, parameters=b"", wake=False):
         try:
@@ -511,8 +515,8 @@ class Pn532Protocol:
             packet = b"\x55\x55" + bytes(14) + packet
         if os.write(self.fd, packet) != len(packet):
             raise OSError("UART packet not fully sent")
-        sample = bytearray()
-        deadline = time.monotonic() + 1.2
+        sample = self.received
+        deadline = time.monotonic() + (0.45 if instruction == 0x4A else 1.2)
         issue = ""
         while not self.cancel.is_set() and time.monotonic() < deadline:
             ready, _, _ = select([self.fd], [], [], 0.1)
