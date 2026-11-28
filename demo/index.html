@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101519">
+<title>郑智乾 · RK3568 BSP 项目演示</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0;background:#101519;color:#f2f4f5;font:16px/1.5 "Noto Sans SC",system-ui,sans-serif}
+main {max-width:960px;margin:auto;padding:16px clamp(12px,3vw,32px)}
+header {display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px;flex-wrap:wrap}
+h1 {margin:0;font-size:clamp(18px,3vw,26px);font-weight:650}
+a {color:#b7dfd4;text-underline-offset:3px}
+video {display:block;width:100%;height:min(80vh,920px);height:min(80svh,920px);background:#060809;object-fit:contain;border-radius:8px}
+p {margin:.75em 0}
+</style>
+<main>
+<header><h1>郑智乾 · RK3568 BSP 项目演示</h1><a href="https://github.com/zhiqianzheng/rk3568-bsp-studio">查看项目源码</a></header>
+<video controls playsinline preload="metadata" poster="poster.jpg" aria-label="RK3568 开发板实机演示"></video>
+<p id="message" role="status" hidden></p>
+<noscript>请开启 JavaScript 后播放视频。</noscript>
+</main>
+<script src="player/hls.light.min.js"></script>
+<script>
+const video = document.querySelector('video');
+const message = document.querySelector('#message');
+const playlist = 'media/stream.m3u8';
+function showError(text) { message.textContent = text; message.hidden = false; }
+if (video.canPlayType('application/vnd.apple.mpegurl')) {
+  video.src = playlist;
+} else if (window.Hls && Hls.isSupported()) {
+  const player = new Hls({maxBufferLength: 18});
+  player.attachMedia(video);
+  player.on(Hls.Events.MEDIA_ATTACHED, () => player.loadSource(playlist));
+  player.on(Hls.Events.ERROR, (_, error) => {
+    if (error.fatal) showError('视频加载中断，请检查网络后刷新页面重试。');
+  });
+} else {
+  showError('当前浏览器无法播放此视频，请使用 Safari、Edge、Firefox 或 Chrome 打开。');
+}
+video.addEventListener('error', () => showError('视频未能加载，请刷新重试。'));
+</script>
+</html>
