@@ -145,7 +145,7 @@ Item {
         Text {
             anchors.centerIn: parent
             visible: conversation.count === 0
-            text: panel.chat.manual ? "按住线控键或屏幕按钮说话" : panel.chat.listening ? "正在听，你可以直接说话" : "对话已暂停"
+            text: panel.chat.manual ? (panel.chat.headset ? "轻点耳机键，松开后说，再点发送" : "按住线控键或屏幕按钮说话") : panel.chat.listening ? "正在听，你可以直接说话" : "对话已暂停"
             color: "#9eb8cd"
             font.family: panel.typeface
             font.pixelSize: 20
@@ -179,7 +179,7 @@ Item {
         id: status
         objectName: "codexVoiceStatus"
         anchors { left: parent.left; right: parent.right; bottom: composer.top; leftMargin: 18; rightMargin: 18; bottomMargin: 9 }
-        text: talk.discard ? "松手取消，移回按钮可继续" : panel.chat.partial || panel.chat.status
+        text: panel.chat.hookRecording ? "取消本次录音" : talk.discard ? "松手取消，移回按钮可继续" : panel.chat.partial || panel.chat.status
         textFormat: Text.PlainText
         elide: Text.ElideRight
         color: "#add1e6"
@@ -201,7 +201,7 @@ Item {
             opacity: talk.enabled ? 1 : 0.5
             Text {
                 anchors.centerIn: parent
-                text: talk.discard ? "松手取消" : panel.recording ? "松开发送 ↑取消" : "按住说话"
+                text: panel.chat.hookRecording ? "取消本次录音" : talk.discard ? "松手取消" : panel.recording ? "松开发送 ↑取消" : "按住说话"
                 color: "#f1f8fa"
                 font.family: panel.typeface
                 font.pixelSize: 19
@@ -217,10 +217,10 @@ Item {
                     discard = false
                     input.focus = false
                     Qt.inputMethod.hide()
-                    panel.controller.start_recording()
+                    if (!panel.chat.hookRecording) panel.controller.start_recording()
                 }
                 onReleased: {
-                    if (discard || mouse.y < -12) panel.controller.stop_audio()
+                    if (panel.chat.hookRecording || discard || mouse.y < -12) panel.controller.stop_audio()
                     else panel.controller.finish_recording()
                     discard = false
                 }

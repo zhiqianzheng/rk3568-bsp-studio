@@ -114,7 +114,7 @@ class CodexVoice(QObject):
 
     @pyqtProperty("QVariantMap", notify=changed)
     def state(self):
-        return dict(listening=self.hands.enabled, manual=self.hands.manual,
+        return dict(listening=self.hands.enabled, manual=self.hands.manual, hookRecording=self.hands.started_by_hook and self.headset and self.phase=="recording",
                     partial=self.hands.partial, hasMessages=bool(self.messages), phase=self.phase, status=self.status,
                     accelerate=self.accelerate, linked=self.remote.state() == QLocalSocket.ConnectedState,
                     speak=self.auto_speak, headset=self.headset, canReplay=bool(self.last_reply))
@@ -178,7 +178,7 @@ class CodexVoice(QObject):
         self.hands.enabled = True
         if self.hands.manual:
             self.hands.hook.start()
-            self.status = "按住耳机线控键或屏幕按钮说话，松开发送。"
+            self.status = "耳麦：点一下松开后说话，再点一下发送。屏幕按钮仍可按住说话。" if self.headset else "主麦：按住线控键说话，松开发送。"
         else:
             self.hands.hook.stop()
             self.hands.start()
@@ -244,6 +244,7 @@ class CodexVoice(QObject):
         self.warm_decoder()
         self.connect_remote()
         self.input_buffer.clear()
+        self.hands.started_by_hook = False
         self.utterance += 1
         self.released = False
         self.record_started = time.monotonic()

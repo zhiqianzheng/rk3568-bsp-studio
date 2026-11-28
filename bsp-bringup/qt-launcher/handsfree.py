@@ -24,11 +24,12 @@ class HandsFree(QObject):
         self.capture.errorOccurred.connect(self.lost)
         self.retry = QTimer(self, interval=1500, singleShot=True)
         self.retry.timeout.connect(self.start)
-        self.hook = QTimer(self, interval=50)
+        self.hook = QTimer(self, interval=25)
         self.hook.timeout.connect(self.check_hook)
         self.adc = None
         self.baseline = 0
         self.held = self.started_by_hook = False
+        self.start_on_release = False
         self.edge_count = 0
 
     def live(self):
@@ -65,6 +66,8 @@ class HandsFree(QObject):
 
     def stop(self):
         self.retry.stop()
+        self.held = self.started_by_hook = self.start_on_release = False
+        self.baseline = self.edge_count = 0
         self.cancel_segment()
         self.followups.clear()
         if self.capture.state() != QProcess.NotRunning:
@@ -127,7 +130,7 @@ class HandsFree(QObject):
             if self.started_by_hook:
                 self.voice.stop_audio()
             self.baseline = self.edge_count = 0
-            self.held = self.started_by_hook = False
+            self.held = self.started_by_hook = self.start_on_release = False
             return
         if not self.adc:
             for name in Path("/sys/bus/iio/devices").glob("iio:device*/name"):
@@ -146,13 +149,29 @@ class HandsFree(QObject):
             return
         down = value < self.baseline * (.50 if self.held else .25)
         self.edge_count = self.edge_count + 1 if down != self.held else 0
-        if self.edge_count < 3:
+        if self.edge_count < 2:
             return
         self.edge_count = 0
         self.held = down
-        if down and self.voice.phase == "idle":
+        if down:
+            self.start_on_release = False
+            if self.started_by_hook and self.voice.phase == "recording" and self.voice.headset:
+                self.started_by_hook = False
+                self.voice.finish_recording()
+            elif self.voice.phase == "idle":
+                if self.voice.headset:
+                    # 四段耳麦中键按住时 MIC 被拉低，在释放沿开始采样。
+                    self.start_on_release = True
+                else:
+                    self.voice.start_recording()
+                    self.started_by_hook = self.voice.phase == "recording"
+        elif self.start_on_release:
+            self.start_on_release = False
             self.voice.start_recording()
             self.started_by_hook = self.voice.phase == "recording"
-        elif not down and self.started_by_hook:
+            if self.started_by_hook:
+                self.voice.status = "正在用耳麦录音，再点线控键发送"
+                self.voice.changed.emit()
+        elif self.started_by_hook and not self.voice.headset:
             self.started_by_hook = False
             self.voice.finish_recording()
