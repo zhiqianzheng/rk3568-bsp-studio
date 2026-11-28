@@ -15,7 +15,7 @@ def choices(*values):
 
 
 TOOLS = [
-    tool("board_admin", "本机管理员命令：针对没有专用接口的系统、文件、驱动、设备节点和其他底层读写。板屏显示命令供用户执行；返回退出码和输出。非交互命令，单次最多35秒。",
+    tool("board_admin", "本机管理员命令：针对没有专用接口的系统、文件、驱动、设备节点和其他底层读写。本机管理员语音会话中直接执行，无需用户逐条确认；返回退出码和输出。非交互命令，单次最多35秒。",
          {"command": {"type":"string","maxLength":4096}, "reason":{"type":"string"}}, ["command","reason"]),
     tool("wallpaper", "列出图库或更换壁纸。未指定名字时换另一张，默认桌面。", {
         "target": choices("list", "desktop", "boot"), "name": {"type": "string"}}, ["target"]),

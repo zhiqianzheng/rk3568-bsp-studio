@@ -1,4 +1,4 @@
-"""Run a command displayed and approved on the local board screen."""
+"""Run board commands with local one-command or voice-session authorization."""
 import os
 import signal
 
@@ -10,6 +10,7 @@ class LocalCommand(QObject):
 
     def __init__(self, parent):
         super().__init__(parent)
+        self.session_enabled = False
         self.command = ""
         self.reason = ""
         self.reply = None
@@ -25,7 +26,18 @@ class LocalCommand(QObject):
 
     @pyqtProperty("QVariantMap", notify=changed)
     def state(self):
-        return dict(command=self.command, reason=self.reason, running=self.proc.state()!=QProcess.NotRunning)
+        return dict(command=self.command, reason=self.reason, sessionEnabled=self.session_enabled,
+                    running=self.proc.state() != QProcess.NotRunning)
+
+    @pyqtSlot(bool)
+    def set_session_enabled(self, enabled):
+        self.session_enabled = enabled
+        if not enabled:
+            self.cancel()
+        elif self.reply and self.proc.state() == QProcess.NotRunning:
+            self.approve()
+        else:
+            self.changed.emit()
 
     def request(self, args, reply):
         command, reason = args.get("command"), args.get("reason")
@@ -37,6 +49,9 @@ class LocalCommand(QObject):
             return
         self.command, self.reason, self.reply = command, reason, reply
         self.output.clear()
+        if self.session_enabled:
+            self.approve()
+            return
         self.timer.start(45000)
         self.changed.emit()
 

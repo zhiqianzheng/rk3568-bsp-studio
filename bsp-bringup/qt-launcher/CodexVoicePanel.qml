@@ -285,7 +285,7 @@ Item {
         anchors.fill: parent
         z: 80
         color: "#f5182532"
-        visible: typeof boardAdmin !== "undefined" && !!boardAdmin.state.command
+        visible: typeof boardAdmin !== "undefined" && !boardAdmin.state.sessionEnabled && !!boardAdmin.state.command
         MouseArea { anchors.fill: parent }
         Column {
             anchors.fill: parent; anchors.margins: 24; spacing: 12
@@ -300,7 +300,8 @@ Item {
             }
             Row { spacing: 16
                 Action { label: "取消"; onTapped: boardAdmin.cancel() }
-                Action { label: "以 root 执行"; enabled: parent.parent.parent.visible && !boardAdmin.state.running
+                Action { label: "授权本次会话"; onTapped: boardAdmin.set_session_enabled(true) }
+                Action { label: "仅执行此条"; enabled: parent.parent.parent.visible && !boardAdmin.state.running
                     onTapped: boardAdmin.approve() }
             }
         }

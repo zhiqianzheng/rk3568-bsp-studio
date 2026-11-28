@@ -151,7 +151,7 @@ class CodexVoice(QObject):
         if not active and self.decoder.state() != QProcess.NotRunning:
             self.decoder.kill()
         if not active:
-            self.local_command.cancel()
+            self.local_command.set_session_enabled(False)
             self.remote.abort()
             self.tts.kill()
 
@@ -720,7 +720,7 @@ class CodexVoice(QObject):
 
     @pyqtSlot()
     def close_session(self):
-        self.local_command.cancel()
+        self.local_command.set_session_enabled(False)
         self.hands.enabled = False
         self.hands.hook.stop()
         self.hands.stop()

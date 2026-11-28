@@ -30,6 +30,7 @@ Window {
 
     function toggleVoicePanel() {
         if (remoteDesktop.webPointer) return
+        if (!voiceActive) boardAdmin.set_session_enabled(true)
         desktopMenu.mode = ""
         volumeBox.visible = false
         musicMenu.visible = false
@@ -53,7 +54,7 @@ Window {
     Connections {
         target: boardAdmin
         function onChanged() {
-            if (boardAdmin.state.command && window.voiceInBackground && window.page !== 23)
+            if (!boardAdmin.state.sessionEnabled && boardAdmin.state.command && window.voiceInBackground && window.page !== 23)
                 window.voiceExpanded = true
         }
     }
@@ -84,7 +85,7 @@ Window {
         { title: "终端", accent: "#8bdbb1", page: 20 },
         { title: "六轴传感器", accent: "#78ccde", page: 21 },
         { title: "热敏打印机", accent: "#ffca87", page: 22 },
-        { title: "Codex 语音", accent: "#8ddbc3", page: 23 },
+        { title: "Codex 管理员语音", accent: "#8ddbc3", page: 23 },
         { title: "落雪音乐", accent: "#9ecfff", page: 24 },
         { title: "壁纸设置", accent: "#83c5af", page: 25 },
         { title: "测试音乐", accent: "#7ad9b3", page: 26 },
@@ -139,7 +140,11 @@ Window {
             servoColor.stop_servo()
         if (page === 7 && index !== 7 && servoColor.state.ledOn)
             servoColor.set_led(false)
-        if (index === 23) voiceInBackground = true
+        if (index === 23) {
+            // 从板屏的管理员语音入口开启本次会话；远程点击在上方已拦截。
+            voiceInBackground = true
+            boardAdmin.set_session_enabled(true)
+        }
         voiceExpanded = false
         if (index === 18 || index === 24 || index === 27)
             musicPlayer.stop()
@@ -203,7 +208,7 @@ Window {
                 Rectangle {
                     width: 44; height: 44; radius: 8
                     objectName: modelData === "voice" ? "voiceStatusButton" : ""
-                    Accessible.name: modelData === "voice" ? "Codex 语音" : modelData
+                    Accessible.name: modelData === "voice" ? "Codex 管理员语音" : modelData
                     color: modelData === "voice" && window.voiceActive ? "#275b57" : desktopMenu.mode === modelData ? "#345668" : "transparent"
                     Canvas {
                         anchors.centerIn: parent; width: 24; height: 24
@@ -1135,6 +1140,11 @@ Window {
             id: voiceBar
             anchors { right: parent.right; top: parent.top; margins: 6 }
             spacing: 8
+            PanelButton {
+                width: 172; height: 38
+                label: boardAdmin.state.sessionEnabled ? "管理员模式：开" : "开启管理员模式"
+                onTapped: if (!remoteDesktop.webPointer) boardAdmin.set_session_enabled(!boardAdmin.state.sessionEnabled)
+            }
             PanelButton { width: 134; height: 38; label: "后台继续"; onTapped: window.toggleVoicePanel() }
             PanelButton { width: 134; height: 38; label: "结束对话"; onTapped: window.endBackgroundVoice() }
         }
