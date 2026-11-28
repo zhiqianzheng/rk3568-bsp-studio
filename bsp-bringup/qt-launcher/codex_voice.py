@@ -55,6 +55,7 @@ class CodexVoice(QObject):
         self.thread = ""
         self.turn = ""
         self.request_ids = {}
+        self.interrupted_turn = None
         self.serial = 0
         self.temp = tempfile.TemporaryDirectory(prefix="rk3568-codex-voice-", dir="/tmp")
         self.decoder = QProcess(self)
@@ -137,6 +138,7 @@ class CodexVoice(QObject):
         self.hands.enabled = active
         self.hands.manual = False
         if active:
+            self.hands.hook.start()
             self.start_server()
             self.connect_remote()
             self.warm_decoder()
@@ -162,9 +164,11 @@ class CodexVoice(QObject):
             return
         self.hands.enabled = not self.hands.enabled
         if self.hands.enabled:
+            self.hands.hook.start()
             self.hands.start()
             self.status = "正在听，说完稍停就会发送。"
         else:
+            self.hands.hook.stop()
             self.hands.stop()
             self.silent_turn = True
             self.stop_audio()
@@ -181,7 +185,7 @@ class CodexVoice(QObject):
             self.hands.hook.start()
             self.status = "耳麦：点一下松开后说话，再点一下发送。屏幕按钮仍可按住说话。" if self.headset else "主麦：按住线控键说话，松开发送。"
         else:
-            self.hands.hook.stop()
+            self.hands.hook.start()
             self.hands.start()
             self.status = "正在听，说完稍停就会发送。"
         self.changed.emit()
@@ -366,6 +370,15 @@ class CodexVoice(QObject):
         if error == QProcess.FailedToStart and self.phase in ("recording", "recognizing", "synthesizing", "playing"):
             self.speech_failed("音频程序启动失败。")
 
+    def interrupt_reading(self):
+        if self.awaiting_reply and self.turn:
+            self.interrupted_turn = self.turn
+            self.rpc("turn/interrupt", {"threadId": self.thread, "turnId": self.turn})
+            self.awaiting_reply = False
+        self.stop_audio()
+        if self.audio.state() != QProcess.NotRunning:
+            self.audio.waitForFinished(300)
+
     @pyqtSlot()
     def stop_audio(self):
         if self.phase not in ("recording", "recognizing", "synthesizing", "playing"):
@@ -485,6 +498,9 @@ class CodexVoice(QObject):
                     if self.thread == thread and self.codex.state() == QProcess.Running:
                         result = {"success": success, "contentItems": [{"type": "inputText", "text": json.dumps(data, ensure_ascii=False)}]}
                         self.codex.write((json.dumps({"id": request_id, "result": result}) + "\n").encode())
+                if self.interrupted_turn and params.get("turnId") == self.interrupted_turn:
+                    answer("本轮已打断", False)
+                    continue
                 args = params.get("arguments")
                 group = args.get("group") if isinstance(args, dict) else None
                 if (self.board_reader and params.get("tool") == "read_board" and params.get("threadId") == thread
@@ -509,7 +525,7 @@ class CodexVoice(QObject):
 
     def handle_response(self, event):
         method = self.request_ids.pop(event["id"], None)
-        if method is None or (method == "turn/start" and not self.awaiting_reply):
+        if method in (None, "turn/interrupt") or (method == "turn/start" and not self.awaiting_reply):
             return
         result = event.get("result")
         if not isinstance(result, dict):
@@ -543,7 +559,7 @@ class CodexVoice(QObject):
         if params.get("threadId") != self.thread or not self.thread:
             return
         turn_id = params.get("turnId") or params.get("turn", {}).get("id")
-        if self.turn and turn_id and turn_id != self.turn:
+        if turn_id and (turn_id == self.interrupted_turn or (self.turn and turn_id != self.turn)):
             return
         if method == "item/agentMessage/delta":
             key = params["itemId"]

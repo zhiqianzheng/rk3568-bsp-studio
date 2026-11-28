@@ -1,10 +1,13 @@
 """Independent image generator and local Mandarin dictation for the Qt launcher."""
 import base64
+import binascii
+import errno
 from datetime import datetime
 import json
 from pathlib import Path
 import random
 import sys
+import tempfile
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from uuid import uuid4
@@ -18,28 +21,43 @@ CONFIG = Path("/home/boardterm/.config/rk-image-studio/provider.json")
 GALLERY = Path("/opt/edge-ai/image-wallpapers")
 
 
+class StudioError(Exception):
+    pass
+
+
 def make_wallpaper(prompt, directory):
-    config = json.loads(CONFIG.read_text())
+    try:
+        config = json.loads(CONFIG.read_text())
+        if not all(isinstance(config.get(k), str) and config[k] for k in ("base", "model", "key")):
+            raise ValueError()
+    except (AttributeError, OSError, ValueError) as exc:
+        raise StudioError("无法读取生图专用的服务地址、模型或密钥") from exc
+    # 先确认壁纸库可写，避免接口生成成功后才发现图片无法落盘。
+    directory.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryFile(dir=directory):
+        pass
     request = Request(config["base"] + "/images/generations",
                       data=json.dumps(dict(model=config["model"], size="1536x1024",
                                            prompt=prompt + "。横向壁纸构图，主要内容置于中央，适合 1024×600 屏幕。")).encode(),
                       headers={"Content-Type": "application/json", "Authorization": "Bearer " + config["key"],
                                "x-openai-actor-authorization": "local-image-extension"})
     with urlopen(request, timeout=240) as response:
-        result = json.loads(response.read(40 * 1024 * 1024))
-    raw = base64.b64decode(result["data"][0]["b64_json"], validate=True)
+        try:
+            result = json.loads(response.read(40 * 1024 * 1024))
+            raw = base64.b64decode(result["data"][0]["b64_json"], validate=True)
+        except (KeyError, IndexError, TypeError, ValueError, binascii.Error) as exc:
+            raise StudioError("生图服务返回了无法解析的图片数据") from exc
     image = QImage.fromData(raw)
     if image.isNull():
-        raise ValueError("服务返回的图片无法读取")
+        raise StudioError("服务返回的图片无法读取")
     image = image.scaled(1024, 600, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
     image = image.copy((image.width()-1024)//2, (image.height()-600)//2, 1024, 600)
-    directory.mkdir(parents=True, exist_ok=True)
     name = "AI-" + datetime.now().strftime("%m%d-%H%M%S-") + uuid4().hex[:5]
     path = directory / (name + ".jpg")
     pending = path.with_suffix(".part")
     try:
         if not image.save(str(pending), "JPEG", 92):
-            raise OSError("图片写入失败")
+            raise StudioError("壁纸库写入失败，请检查可用空间和权限")
         pending.replace(path)
     finally:
         pending.unlink(missing_ok=True)
@@ -134,7 +152,13 @@ if __name__ == "__main__":
             reason = f"生图服务返回 HTTP {exc.code}"
         elif isinstance(exc, (URLError, TimeoutError)):
             reason = "无法连接生图服务或请求超时"
+        elif isinstance(exc, PermissionError):
+            reason = "壁纸库没有写入权限"
+        elif isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+            reason = "壁纸库空间已满"
+        elif isinstance(exc, StudioError):
+            reason = str(exc)
         else:
-            reason = "生图失败，请检查独立配置、图片响应和存储空间"
+            reason = "图片生成失败，请重试"
         print(json.dumps(dict(error=reason)))
         sys.exit(1)

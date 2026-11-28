@@ -97,7 +97,7 @@ class HandsFree(QObject):
 
     def blocked(self):
         v = self.voice
-        return (v.awaiting_reply or v.phase in ("waiting", "playing", "synthesizing")
+        return (self.held or v.awaiting_reply or v.phase in ("waiting", "playing", "synthesizing")
                 or time.monotonic() < self.block_until)
 
     def protect_reply(self, old_phase, new_phase):
@@ -155,8 +155,8 @@ class HandsFree(QObject):
             self.voice.submit(text)
 
     def check_hook(self):
-        # J15 麦克风按键经分压接 SARADC 通道 1。仅在线控模式接收动作。
-        if not self.voice.active or not self.manual or not self.enabled:
+        # J15 麦克风按键经分压接 SARADC 通道 1。免提和线控模式都允许用实体键打断播报。
+        if not self.voice.active or not self.enabled:
             return
         if not self.voice.headphone_inserted():
             if self.started_by_hook:
@@ -187,7 +187,12 @@ class HandsFree(QObject):
         self.held = down
         if down:
             self.start_on_release = False
-            if self.started_by_hook and self.voice.phase == "recording" and self.voice.headset:
+            if self.voice.phase in ("playing", "synthesizing"):
+                self.start_on_release = True
+                self.voice.interrupt_reading()
+            elif not self.manual:
+                return
+            elif self.started_by_hook and self.voice.phase == "recording" and self.voice.headset:
                 self.started_by_hook = False
                 self.voice.finish_recording()
             elif self.voice.phase == "idle":
@@ -199,9 +204,14 @@ class HandsFree(QObject):
                     self.started_by_hook = self.voice.phase == "recording"
         elif self.start_on_release:
             self.start_on_release = False
+            if not self.manual:
+                self.block_until = 0.0
+                self.voice.status = "正在听，说完稍停就会发送。"
+                self.voice.changed.emit()
+                return
             self.voice.start_recording()
             self.started_by_hook = self.voice.phase == "recording"
-            if self.started_by_hook:
+            if self.started_by_hook and self.voice.headset:
                 self.voice.status = "正在用耳麦录音，再点线控键发送"
                 self.voice.changed.emit()
         elif self.started_by_hook and not self.voice.headset:
