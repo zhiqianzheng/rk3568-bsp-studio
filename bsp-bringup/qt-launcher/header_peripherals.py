@@ -499,7 +499,7 @@ class Pn532Protocol:
         try:
             return self.exchange(instruction, parameters, wake)
         except TimeoutError:
-            if instruction not in (0x14, 0x02, 0x32):
+            if instruction not in (0x14, 0x02, 0x32, 0x4A):
                 raise
             return self.exchange(instruction, parameters, wake)
 
@@ -617,7 +617,7 @@ class NfcReader(QObject):
             name = row[0]
             inserted = db.execute("INSERT INTO visits(uid, day, at, name) VALUES (?, ?, ?, ?) "
                                   "ON CONFLICT(uid, day) DO NOTHING", (uid, now[:10], now, name)).rowcount
-        self.message = f"{name} · {now[11:]} 签到成功" if inserted else f"{name} · 今天已签到"
+        self.message = f"{name} · {now[11:]} 签到成功" if inserted else f"{name} · {now[11:]} 已读卡，今天已签到"
         self.load_history()
         return True
 
@@ -690,16 +690,8 @@ class NfcReader(QObject):
             last_uid = ""
             misses = 0
             while not self.cancel.is_set():
-                try:
-                    target = bus.command(0x4A, b"\x01\x00")
-                except TimeoutError:
-                    # 寻卡超时时取消射频命令，再独立确认模块仍能通信。
-                    os.write(fd, bus.ACK)
-                    tty.tcdrain(fd)
-                    self.cancel.wait(0.05)
-                    if bus.command(0x02) != info:
-                        raise ValueError("寻卡超时，固件应答异常")
-                    continue
+                # 寻卡应答可能延后一包。重试同一个只读寻卡命令，避免固件查询抢走 UID。
+                target = bus.command(0x4A, b"\x01\x00")
                 if target == b"\x00":
                     misses += 1
                     if misses >= 2:
