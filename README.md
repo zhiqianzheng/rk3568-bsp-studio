@@ -25,8 +25,8 @@
 | 外设与环境 | YOLOv8n 板端 NPU 检测结果 |
 |---|---|
 | ![外设菜单](docs/screenshots/peripherals.jpg) | ![NPU 检测](docs/screenshots/ai.jpg) |
-| 音乐应用 | FC 与触屏游戏 |
-| ![音乐菜单](docs/screenshots/music.jpg) | ![游戏库](docs/screenshots/games.jpg) |
+| 落雪音乐 · 正在播放《慌啥子嘛（赵本山版）》 | 触屏井字棋 · 实机对局 |
+| ![落雪音乐播放《慌啥子嘛（赵本山版）》](docs/screenshots/music.jpg) | ![触屏井字棋从开局到胜负揭晓](docs/screenshots/games.gif) |
 | 任务管理器 | 电源操作 |
 | ![任务管理器](docs/screenshots/tasks.jpg) | ![电源菜单](docs/screenshots/power.jpg) |
 
