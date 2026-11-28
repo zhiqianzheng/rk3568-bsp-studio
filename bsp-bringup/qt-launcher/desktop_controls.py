@@ -30,7 +30,7 @@ class DesktopControls(QObject):
             23: (voice.codex.processId, voice.close_session),
             5: (ai.process.processId, ai.cancel),
             28: (studio.proc.processId, studio.shutdown),
-            31: (lambda: -1 if announcements.active else 0, announcements.stop),
+            -3: (lambda: -1 if announcements.active else 0, announcements.stop),
         }
         self.account = pwd.getpwnam("boardterm").pw_uid
         self.power_pending = False

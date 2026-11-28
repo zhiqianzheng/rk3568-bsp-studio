@@ -12,7 +12,7 @@ Window {
     title: "RK3568"
     readonly property real keyboardInset: touchKeyboard.item && touchKeyboard.item.active ? touchKeyboard.height : 0
     readonly property bool remotePrivate: page === 20 || page === 23 || remotePanel.localCodeVisible
-    onPageChanged: usbPrinter.set_active(page === 22 || page === 28)
+    onPageChanged: usbPrinter.set_active(page === 22 || page === 28 || page === 31)
     property int page: -1
     property int folder: -1
     readonly property var apps: [
@@ -46,7 +46,8 @@ Window {
         { title: "哔哩哔哩", accent: "#ff99b8", page: 27 },
         { title: "AI 生图", accent: "#ecb189", page: 28 },
         { title: "USB 手柄", accent: "#e8b975", page: 29 },
-        { title: "SATA 硬盘", accent: "#8ccab8", page: 30 }
+        { title: "SATA 硬盘", accent: "#8ccab8", page: 30 },
+        { title: "外设总览", accent: "#65ddbd", page: 31 }
     ]
     readonly property var folders: [
         { title: "视觉与 AI", summary: "摄像头 · AI 模型", accent: "#54d3b2", apps: [0, 5] },
@@ -55,7 +56,7 @@ Window {
     ]
     readonly property bool atDesktop: page < 0 && folder < 0
     readonly property string menuFont: menuTypeface.status === FontLoader.Ready ? menuTypeface.name : Qt.application.font.family
-    readonly property var desktopEntries: folder < 0 ? folders.concat([apps[3], apps[18], apps[20], apps[23], apps[28], apps[27]]) :
+    readonly property var desktopEntries: folder < 0 ? folders.concat([apps[3], apps[18], apps[20], apps[23], apps[28], apps[27], apps[31]]) :
         folders[folder].apps.map(function(pageIndex) { return apps[pageIndex] })
     property string cameraStatus: ""
     FontLoader { id: titleFont; source: "TitleFont.otf" }
@@ -406,6 +407,10 @@ Window {
                                 ctx.lineTo(68, 27); ctx.lineTo(37, 27); ctx.lineTo(30, 17)
                                 ctx.lineTo(8, 17); ctx.closePath()
                                 ctx.stroke()
+                            } else if (modelData.page === 31) {
+                                ctx.strokeRect(6,14,64,46); ctx.beginPath(); ctx.moveTo(11,40)
+                                ctx.lineTo(24,40); ctx.lineTo(31,27); ctx.lineTo(40,49)
+                                ctx.lineTo(47,36); ctx.lineTo(65,36); ctx.stroke()
                             } else if (modelData.page === 30) {
                                 ctx.strokeRect(10,15,56,46)
                                 ctx.beginPath();ctx.moveTo(10,44);ctx.lineTo(66,44);ctx.moveTo(19,52);ctx.lineTo(27,52);ctx.stroke()
@@ -651,6 +656,13 @@ Window {
                 }
             }
         }
+    }
+
+    Loader {
+        active: window.page === 31
+        source: "SensorOverview.qml"
+        onLoaded: item.typeface = window.menuFont
+        anchors { top: topBar.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
     }
 
     WifiPanel {

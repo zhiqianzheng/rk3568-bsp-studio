@@ -44,14 +44,25 @@ class ExpansionStatus(QObject):
             if not rows:
                 rows.append("等待 USB 手柄，请插入接收器并配对")
         else:
-            rows = ["  ·  ".join(pair) for pair in sata_links()] or ["未发现 SATA 控制器"]
-            for disk in Path("/sys/class/block").glob("sd*"):
-                if (disk / "partition").exists() or not any(p.startswith("ata") for p in disk.resolve().parts):
-                    continue
-                model = read(disk / "device/model")
-                sectors = read(disk / "size", "0")
-                if sectors.isdigit():
-                    rows.append(f"{disk.name}  ·  {model}  ·  {quantity(int(sectors)*512)}")
+            rows = self.disk_rows()
         if self.lines != rows:
             self.lines = rows
             self.changed.emit()
+
+    @staticmethod
+    def disk_rows():
+        rows = ["  ·  ".join(pair) for pair in sata_links()] or ["未发现 SATA 控制器"]
+        for disk in Path("/sys/class/block").glob("sd*"):
+            if (disk / "partition").exists() or not any(p.startswith("ata") for p in disk.resolve().parts):
+                continue
+            model = read(disk / "device/model")
+            sectors = read(disk / "size", "0")
+            if sectors.isdigit():
+                rows.append(f"{disk.name}  ·  {model}  ·  {quantity(int(sectors)*512)}")
+        return rows
+
+    @pyqtSlot(result="QVariantMap")
+    def overview(self):
+        pads = [read(p / "device/name") for p in Path("/sys/class/input").glob("js*")]
+        return dict(pads=pads, disks=self.disk_rows(),
+                    camera=Path("/sys/bus/i2c/devices/1-0036/driver").is_symlink())

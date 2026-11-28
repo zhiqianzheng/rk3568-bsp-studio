@@ -747,7 +747,7 @@ class RgbStrip(QObject):
     @pyqtProperty("QVariantMap", notify=changed)
     def state(self):
         return dict(brightness=self.brightness, message=self.message, effect=self.effect,
-                    order=self.order, calibration=self.calibration)
+                    order=self.order, color=list(self.color), calibration=self.calibration)
 
     @pyqtProperty("QStringList", constant=True)
     def effects(self):

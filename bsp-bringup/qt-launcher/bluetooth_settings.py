@@ -100,8 +100,8 @@ class BluetoothSettings(QObject):
             if not dev or dev.get("Adapter") != self.adapter or (path not in self.seen and not dev.get("Paired")):
                 continue
             devices.append(dict(path=path, name=dev.get("Name", ""), address=dev.get("Address", ""),
-                                rssi=dev.get("RSSI"), paired=dev.get("Paired", False)))
-        devices.sort(key=lambda dev: (not dev["paired"], not dev["name"], -(dev["rssi"] or -127)))
+                                rssi=dev.get("RSSI"), connected=dev.get("Connected", False), paired=dev.get("Paired", False)))
+        devices.sort(key=lambda dev: (not dev["connected"], not dev["paired"], not dev["name"], -(dev["rssi"] or -127)))
         return dict(adapter=self.adapter.rsplit("/", 1)[-1], name=adapter.get("Alias", ""),
                     powered=adapter.get("Powered", False), discoverable=adapter.get("Discoverable", False),
                     busy=self.changing, scanning=self.scanning, pairing=bool(self.pairing),

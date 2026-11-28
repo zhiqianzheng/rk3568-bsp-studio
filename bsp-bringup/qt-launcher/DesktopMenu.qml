@@ -50,7 +50,7 @@ Item {
                 delegate: Item {
                     width: ListView.view.width; height: 58
                     Text { anchors.verticalCenter: parent.verticalCenter; color: "white"; font.family: menu.typeface; font.pixelSize: 18
-                        text: (modelData.page === -2 ? modelData.name : modelData.page === 31 ? "语音播报" : menu.apps[modelData.page].title)
+                        text: (modelData.page === -2 ? modelData.name : modelData.page === -3 ? "语音播报" : menu.apps[modelData.page].title)
                               + (modelData.pid > 0 ? "  ·  PID " + modelData.pid : "") }
                     Key { anchors {right: parent.right; verticalCenter: parent.verticalCenter} label: "结束"; onTapped: {
                         var page = modelData.page, pid = modelData.pid

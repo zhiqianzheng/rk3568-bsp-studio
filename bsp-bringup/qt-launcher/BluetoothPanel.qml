@@ -159,7 +159,7 @@ Item {
                     anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
                     width: 105
                     height: 40
-                    label: modelData.paired ? "已配对" : "配对"
+                    label: modelData.connected ? "已连接" : modelData.paired ? "已配对" : "配对"
                     enabled: panel.state.powered && !modelData.paired && !panel.state.busy && !panel.state.pairing
                     onTapped: panel.controller.pair(modelData.path)
                 }
