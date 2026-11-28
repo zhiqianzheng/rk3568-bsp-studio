@@ -93,11 +93,12 @@ Window {
         { title: "AI 生图", accent: "#ecb189", page: 28 },
         { title: "USB 手柄", accent: "#e8b975", page: 29 },
         { title: "SATA 硬盘", accent: "#8ccab8", page: 30 },
-        { title: "外设总览", accent: "#65ddbd", page: 31 }
+        { title: "外设总览", accent: "#65ddbd", page: 31 },
+        { title: "环境值守", accent: "#ffc483", page: 32 }
     ]
     readonly property var folders: [
         { title: "视觉与 AI", summary: "摄像头 · AI 模型", accent: "#54d3b2", apps: [0, 5] },
-        { title: "外设与环境", summary: "传感器 · 定位 · 打印", accent: "#f38a92", apps: [4, 7, 8, 11, 12, 13, 14, 15, 16, 17, 21, 22, 29, 30] },
+        { title: "外设与环境", summary: "传感器 · 定位 · 打印", accent: "#f38a92", apps: [32, 4, 7, 8, 11, 12, 13, 14, 15, 16, 17, 21, 22, 29, 30] },
         { title: "系统工具", summary: "网络 · 蓝牙 · 远程控制", accent: "#79adff", apps: [1, 2, 6, 9, 10, 19, 25] }
     ]
     readonly property bool atDesktop: page < 0 && folder < 0
@@ -482,6 +483,23 @@ Window {
         }
         Text { text: wallpapers.status; color: "#a9c5d8"; font.family: window.menuFont }
     }
+    Timer {
+        interval: 30000
+        triggeredOnStart: true
+        repeat: true
+        running: window.atDesktop
+        onTriggered: environmentWatch.refresh()
+    }
+
+    PanelButton {
+        z: 2
+        anchors { left: parent.left; bottom: parent.bottom; margins: 12 }
+        visible: window.atDesktop && (environmentWatch.state.active > 0 || environmentWatch.state.status === "记录器未更新" || environmentWatch.state.status === "记录库暂不可用")
+        width: 226; height: 44
+        label: environmentWatch.state.active ? "环境值守 · " + environmentWatch.state.active + " 项异常" : "环境值守 · 请检查采集"
+        onTapped: { window.folder = 1; window.openPage(32) }
+    }
+
     Flickable {
         id: shortcuts
         visible: window.page < 0
@@ -525,6 +543,9 @@ Window {
                                 ctx.lineTo(68, 27); ctx.lineTo(37, 27); ctx.lineTo(30, 17)
                                 ctx.lineTo(8, 17); ctx.closePath()
                                 ctx.stroke()
+                            } else if (modelData.page === 32) {
+                                ctx.strokeRect(14,10,48,57); ctx.beginPath(); ctx.moveTo(21,43)
+                                ctx.lineTo(30,43); ctx.lineTo(36,28); ctx.lineTo(43,50); ctx.lineTo(52,36); ctx.stroke()
                             } else if (modelData.page === 31) {
                                 ctx.strokeRect(6,14,64,46); ctx.beginPath(); ctx.moveTo(11,40)
                                 ctx.lineTo(24,40); ctx.lineTo(31,27); ctx.lineTo(40,49)
@@ -774,6 +795,13 @@ Window {
                 }
             }
         }
+    }
+
+    Loader {
+        active: window.page === 32
+        source: "WatchPanel.qml"
+        onLoaded: item.typeface = window.menuFont
+        anchors { top: topBar.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
     }
 
     Loader {

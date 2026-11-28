@@ -14,6 +14,7 @@ from PyQt5.QtWidgets import QApplication
 
 from desktop_controls import DesktopControls
 from ai_panel import AiRunner
+from watch_panel import WatchPanel
 from ambient_sensor import AmbientSensor
 from voice_controls import VoiceControls
 from voice_board import BoardReader
@@ -298,6 +299,8 @@ def main():
     app.aboutToQuit.connect(image_studio.shutdown)
     app.aboutToQuit.connect(image_dictation.shutdown)
     servo_color = ServoColor()
+    watch_panel = WatchPanel()
+    engine.rootContext().setContextProperty("environmentWatch", watch_panel)
     ambient_sensor = AmbientSensor()
     ai_runner = AiRunner()
     board_info = BoardInfo()
