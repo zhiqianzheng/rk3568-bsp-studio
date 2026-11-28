@@ -40,7 +40,7 @@ for input in /sys/class/input/event*; do
     esac
 done
 
-export PREVIEW_GAMMA=${PREVIEW_GAMMA:-0.85}
+export PREVIEW_GAMMA=${PREVIEW_GAMMA:-0.73}
 export PREVIEW_BLUE_GAIN=${PREVIEW_BLUE_GAIN:-1.0}
 export PREVIEW_AUTO_WB=${PREVIEW_AUTO_WB:-1}
 if [ "${QT_LAUNCHER_CAMERA_AIQ:-0}" = 1 ]; then
