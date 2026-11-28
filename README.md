@@ -30,6 +30,27 @@
 | 任务管理器 | 电源操作 |
 | ![任务管理器](docs/screenshots/tasks.jpg) | ![电源菜单](docs/screenshots/power.jpg) |
 
+## 外设验收与示例图
+
+点击图片可查看原图。物理脚号、供电和信号方向见[型号与接线表](docs/wiring/README.md)。
+
+| | |
+|---|---|
+| **AS608 光学指纹**<br>![AS608 光学指纹](docs/screenshots/hardware/as608.jpg)<br>UART3 录入成功，模块报告已录入 2 个模板，容量 300 个。 | **PN532 NFC**<br>![PN532 NFC](docs/screenshots/hardware/nfc.jpg)<br>HSU 自动监听刷卡，读取到固件 1.6。 |
+| **TCS34725 颜色**<br>![TCS34725 颜色](docs/screenshots/hardware/color.png)<br>历史实测的红、绿、蓝通道原始计数。 | **DHT11 温湿度**<br>![DHT11 温湿度](docs/screenshots/hardware/dht11.jpg)<br>采样时为 24.4 °C、43% RH。 |
+| **六轴惯性模块 MPU-6500**<br>![六轴惯性模块 MPU-6500](docs/screenshots/hardware/imu.jpg)<br>从地址 0x68，显示三轴加速度、角速度和芯片温度。 | **HC-SR04 超声波**<br>![HC-SR04 超声波](docs/screenshots/hardware/ultra.jpg)<br>本次画面中的实测距离为 12.2 cm。 |
+| **3144E 霍尔开关**<br>![3144E 霍尔开关](docs/screenshots/hardware/hall.jpg)<br>查看数字电平、脉冲计数和按每圈脉冲数换算的转速。 | **360° 连续旋转舵机**<br>![360° 连续旋转舵机](docs/screenshots/hardware/servo.jpg)<br>支持两个方向的点动，松手停止。 |
+| **HJ-RGB 三线灯带**<br>![HJ-RGB 三线灯带](docs/screenshots/hardware/strip.jpg)<br>10 颗灯珠，支持颜色校准、末珠测试和动态灯效。 | **4014 腔体扬声器**<br>![4014 腔体扬声器](docs/screenshots/hardware/speaker.jpg)<br>从 J16 输出，可在 Qt 播放或停止测试音。 |
+| **EK79007 屏幕与 GT911 触控**<br>![EK79007 屏幕与 GT911 触控](docs/screenshots/hardware/display.jpg)<br>1024 × 600 触屏桌面的亮度调节页。 | **OV8858 摄像头**<br>![OV8858 摄像头](docs/screenshots/hardware/camera.jpg)<br>从 MIPI CSI 实时预览中裁取的一帧局部。 |
+| **RTL8852BE · Wi-Fi**<br>![RTL8852BE · Wi-Fi](docs/screenshots/hardware/wifi.jpg)<br>PCIe 无线网卡支持连接、热点模式和联网测试。 | **RTL8852BE · 蓝牙**<br>![RTL8852BE · 蓝牙](docs/screenshots/hardware/bt.jpg)<br>同一模组通过 USB 提供蓝牙，Qt 可管理配对设备。 |
+
+### 扩展接口页面
+
+| | |
+|---|---|
+| **AT6668B 北斗**<br>![AT6668B 北斗](docs/screenshots/hardware/gnss.jpg)<br>UART8 接收 NMEA，页面提供卫星数和定位字段。 | **DP-628 热敏打印机**<br>![DP-628 热敏打印机](docs/screenshots/hardware/printer.jpg)<br>USB 打印入口，可打印测试小票和系统信息。 |
+| **2.4 GHz USB 手柄**<br>![2.4 GHz USB 手柄](docs/screenshots/hardware/gamepad.jpg)<br>查看 USB 接收器及手柄输入。 | **SATA SSD**<br>![SATA SSD](docs/screenshots/hardware/sata.jpg)<br>显示 SATA 链路及硬盘接入状态。 |
+
 ## 系统和源码
 
 启动路径为 **BootROM → Rockchip loader → U-Boot → Linux + DTB → 外层根文件系统的 qt-init → Debian 12 ARM64 → Qt Quick**。PID 1 挂载 eMMC 上的 Debian ext4 镜像，再为 Qt 建立独立挂载命名空间。桌面使用 Linux framebuffer；需要 X11 的桌面应用通过独立会话嵌入 Qt。
