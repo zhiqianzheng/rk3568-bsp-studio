@@ -4,8 +4,9 @@ import os
 from pathlib import Path
 import struct
 import subprocess
+import sys
 
-from PyQt5.QtCore import QRectF, QTimer, pyqtProperty, pyqtSignal, pyqtSlot
+from PyQt5.QtCore import QProcess, QRectF, QTimer, pyqtProperty, pyqtSignal, pyqtSlot
 from PyQt5.QtGui import QImage
 from PyQt5.QtQuick import QQuickPaintedItem
 
@@ -23,6 +24,8 @@ class LxView(QQuickPaintedItem):
         self.image = QImage()
         self.message = ""
         self.last_pixels = None
+        self.resolver = QProcess(self)
+        self.resolver.finished.connect(self.song_ready)
         self.timer = QTimer(self, interval=120)
         self.timer.timeout.connect(self.refresh)
 
@@ -42,6 +45,26 @@ class LxView(QQuickPaintedItem):
 
     @pyqtSlot(str)
     def start(self, app):
+        self.launch(app, "")
+
+    def play_song(self, title):
+        if self.resolver.state() != QProcess.NotRunning:
+            self.resolver.kill()
+            self.resolver.waitForFinished(1000)
+        self.resolver.start(sys.executable, [str(APP_DIR / "lx_song.py"), title])
+
+    def song_ready(self, code, status):
+        uri = bytes(self.resolver.readAllStandardOutput()).decode().strip()
+        if code or status != QProcess.NormalExit or not uri.startswith("lxmusic://music/"):
+            return
+        if self.running:
+            self.eventInput("playURI", uri)
+        else:
+            self.launch("music", uri)
+            if self.running:
+                self.foreground(False)
+
+    def launch(self, app, uri):
         if self.process:
             return
         if app not in ("music", "bilibili"):
@@ -57,7 +80,7 @@ class LxView(QQuickPaintedItem):
                 subprocess.run(STORAGE + ["acquire"], check=True)
             self.frame.unlink(missing_ok=True)
             self.process = subprocess.Popen(["unshare", "--mount", "--propagation", "private",
-                "--pid", "--fork", "--kill-child", "/bin/sh", str(APP_DIR / "lx-session"), app],
+                "--pid", "--fork", "--kill-child", "/bin/sh", str(APP_DIR / "lx-session"), app, uri],
                 stdin=subprocess.PIPE, start_new_session=True)
         except (OSError, subprocess.SubprocessError):
             if not self.sessions:
@@ -117,7 +140,7 @@ class LxView(QQuickPaintedItem):
 
     @pyqtSlot(str, str)
     def eventInput(self, command, args):
-        if self.process and command in ("down", "up", "wheel", "key", "text", "search"):
+        if self.process and command in ("down", "up", "wheel", "key", "text", "search", "playURI"):
             try:
                 self.process.stdin.write((command + " " + args.replace("\n", "") + "\n").encode())
                 self.process.stdin.flush()
@@ -126,6 +149,9 @@ class LxView(QQuickPaintedItem):
 
     @pyqtSlot()
     def stop(self):
+        if self.resolver.state() != QProcess.NotRunning:
+            self.resolver.kill()
+            self.resolver.waitForFinished(1000)
         self.timer.stop()
         self.last_pixels = None
         if self.process:

@@ -279,4 +279,29 @@ Item {
             onTapped: panel.send()
         }
     }
+
+    Rectangle {
+        anchors.fill: parent
+        z: 80
+        color: "#f5182532"
+        visible: typeof boardAdmin !== "undefined" && !!boardAdmin.state.command
+        MouseArea { anchors.fill: parent }
+        Column {
+            anchors.fill: parent; anchors.margins: 24; spacing: 12
+            Text { text: "本机管理员操作"; color: "white"; font.pixelSize: 24 }
+            Text { width: parent.width; text: parent.parent.visible ? boardAdmin.state.reason : ""
+                textFormat: Text.PlainText; color: "#c5dce6"; wrapMode: Text.WrapAnywhere }
+            Flickable {
+                width: parent.width; height: Math.max(90, parent.height - 158)
+                clip: true; contentHeight: script.implicitHeight
+                Text { id: script; width: parent.width; text: parent.parent.parent.visible ? boardAdmin.state.command : ""
+                    textFormat: Text.PlainText; color: "white"; font.family: "monospace"; font.pixelSize: 19; wrapMode: Text.WrapAnywhere }
+            }
+            Row { spacing: 16
+                Action { label: "取消"; onTapped: boardAdmin.cancel() }
+                Action { label: "以 root 执行"; enabled: parent.parent.parent.visible && !boardAdmin.state.running
+                    onTapped: boardAdmin.approve() }
+            }
+        }
+    }
 }

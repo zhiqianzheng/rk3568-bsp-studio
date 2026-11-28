@@ -5,6 +5,7 @@ base=/dev/lx-session
 root=$base/root
 mountpoint -q "$root"
 if [ "$1" = music ]; then
+    mount --bind /opt/qt-launcher/lx-display "$root/usr/local/bin/lx-display"
     /usr/bin/python3 /opt/qt-launcher/lx-source-update.py "$root" || echo "LX source update failed" >&2
 fi
 frame="$base/frame-$1"
@@ -58,4 +59,4 @@ mount -t tmpfs -o mode=1777,size=128m tmpfs "$root/tmp"
 mkdir -p "$frame"
 mount --bind "$frame" "$root/run/frame"
 chown 1200 "$frame"
-exec /usr/bin/setpriv --no-new-privs /usr/bin/python3 /opt/qt-launcher/lx-pivot.py "$root" "${1:-music}"
+exec /usr/bin/setpriv --no-new-privs /usr/bin/python3 /opt/qt-launcher/lx-pivot.py "$root" "${1:-music}" "${2:-}"

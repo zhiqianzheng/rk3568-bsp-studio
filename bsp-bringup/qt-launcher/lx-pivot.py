@@ -15,4 +15,4 @@ os.setuid(1200)
 env = {"PATH": "/usr/bin:/bin"}
 if os.path.exists("/run/qt-audio-native"):
     env.update(LD_LIBRARY_PATH="/run/qt-audio-libs", PULSE_SERVER="unix:/run/qt-audio-native", PULSE_COOKIE="/run/qt-audio-cookie")
-os.execve("/bin/sh", ["sh", "/usr/local/bin/lx-display", sys.argv[2]], env)
+os.execve("/bin/sh", ["sh", "/usr/local/bin/lx-display", *sys.argv[2:]], env)

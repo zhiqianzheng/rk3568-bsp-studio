@@ -15,6 +15,7 @@ from PyQt5.QtWidgets import QApplication
 from desktop_controls import DesktopControls
 from ai_panel import AiRunner
 from ambient_sensor import AmbientSensor
+from voice_controls import VoiceControls
 from voice_board import BoardReader
 from announcements import Announcements
 from board_info import BoardInfo
@@ -337,6 +338,7 @@ def main():
     app.aboutToQuit.connect(lambda: motion.set_active(False))
     app.aboutToQuit.connect(bluetooth_settings.shutdown)
     engine.rootContext().setContextProperty("musicPlayer", music)
+    engine.rootContext().setContextProperty("boardAdmin", codex_voice.local_command)
     engine.rootContext().setContextProperty("codexVoice", codex_voice)
     engine.rootContext().setContextProperty("screenSettings", settings)
     engine.rootContext().setContextProperty("servoColor", servo_color)
@@ -369,6 +371,8 @@ def main():
     for camera in engine.rootObjects()[0].findChildren(CameraPreview):
         app.aboutToQuit.connect(camera.shutdown)
     for lx in engine.rootObjects()[0].findChildren(LxView):
+        if lx.property("application") == "music":
+            codex_voice.board_controls = VoiceControls(wallpapers, servo_color, rgb, audio_output, lx)
         controls.add_player(24 if lx.property("application") == "music" else 27, lx)
         app.aboutToQuit.connect(lx.stop)
     for game in engine.rootObjects()[0].findChildren(GameView):

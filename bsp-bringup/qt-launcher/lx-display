@@ -10,6 +10,7 @@ xp=$!
 trap 'kill "$xp" 2>/dev/null || true' EXIT
 i=0
 until xdpyinfo >/dev/null 2>&1; do i=$((i+1)); [ "$i" -lt 60 ]; sleep 0.1; done
+song_uri=${2:-}
 case "${1:-music}" in
     music) class=lx-music; set -- /opt/lx-music-desktop/lx-music-desktop ;;
     bilibili)
@@ -20,6 +21,7 @@ case "${1:-music}" in
         ;;
     *) exit 2 ;;
 esac
+case "$song_uri" in lxmusic://music/*) set -- "$@" "$song_uri" ;; esac
 dbus-run-session -- "$@" --disable-gpu --no-first-run --window-position=0,0 &
 player=$!
 while kill -0 "$player" 2>/dev/null; do
@@ -28,6 +30,11 @@ while kill -0 "$player" 2>/dev/null; do
         case "$command" in
             down) wid=$(xdotool search --onlyvisible --class "$class" | tail -1); [ -z "$wid" ] || xdotool windowfocus "$wid" || true; xdotool mousemove "$x" "$y" mousedown 1 ;;
             up) xdotool mousemove "$x" "$y" mouseup 1 ;;
+            playURI)
+                # 冷启动时等待主窗口就绪，再把歌名交给已启动的落雪实例。
+                if timeout 30 xdotool search --sync --onlyvisible --class "$class" >/dev/null; then
+                    /opt/lx-music-desktop/lx-music-desktop --disable-gpu "$args" </dev/null >/dev/null 2>&1 &
+                fi ;;
             search) /opt/lx-music-desktop/lx-music-desktop --disable-gpu "lxmusic://music/search/kw/$args" </dev/null >/dev/null 2>&1 & ;;
             wheel) xdotool click "$x" ;;
             key) xdotool key "$x" ;;
