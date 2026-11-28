@@ -67,7 +67,7 @@ Item {
             Label {
                 visible: panel.fingerprint.state.count >= 0
                 color: "#a9c5d8"
-                text: "已录入 " + panel.fingerprint.state.count + " / " + panel.fingerprint.state.capacity
+                text: "已录入 " + panel.fingerprint.state.count + " 枚指纹，最多可存 " + panel.fingerprint.state.capacity + " 枚"
             }
             Row {
                 spacing: 12
