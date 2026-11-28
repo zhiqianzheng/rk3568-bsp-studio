@@ -12,6 +12,7 @@ Item {
         } else {
             emulator.stop()
             arcade.title = ""
+            starGame.active = false
         }
     }
 
@@ -34,8 +35,8 @@ Item {
                 font.bold: true
             }
             Repeater {
-                model: ["翻牌配对","熄灯谜阵","井字棋"]
-                GameButton { width: parent.width; label: modelData; onTapped: { emulator.stop(); arcade.title = modelData } }
+                model: ["星际突围","翻牌配对","熄灯谜阵","井字棋"]
+                GameButton { width: parent.width; label: modelData; onTapped: { emulator.stop(); if (modelData === "星际突围") starGame.active = true; else arcade.title = modelData } }
             }
             Text {
                 width: parent.width
@@ -133,12 +134,19 @@ Item {
         onCloseGame: title = ""
     }
 
+    Loader {
+        id: starGame
+        anchors.fill: parent
+        active: false
+        sourceComponent: Component { StarRun { onLeave: starGame.active = false } }
+    }
+
     component GameButton: Rectangle {
         id: button
         property string label
         property bool selected: false
         signal tapped()
-        height: 47
+        height: 41
         radius: 7
         color: touch.pressed || selected ? "#39576a" : "#293e51"
         Text {

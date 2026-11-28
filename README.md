@@ -22,11 +22,11 @@
 
 点击截图可查看原图。Codex 和终端的截图使用开发板上的 Qt 组件在独立会话中渲染。AI 生图截图来自正在运行的板端桌面。
 
-| 外设与环境 | YOLOv8n 板端 NPU 检测结果 |
+| 外设与环境 | OV8858 实拍 · YOLOv8n 板端 NPU 实时检测 |
 |---|---|
-| ![外设菜单](docs/screenshots/peripherals.jpg) | ![NPU 检测](docs/screenshots/ai.jpg) |
-| 落雪音乐 · 正在播放《慌啥子嘛（赵本山版）》 | 触屏井字棋 · 实机对局 |
-| ![落雪音乐播放《慌啥子嘛（赵本山版）》](docs/screenshots/music.jpg) | ![触屏井字棋从开局到胜负揭晓](docs/screenshots/games.gif) |
+| ![外设菜单](docs/screenshots/peripherals.jpg) | ![实时摄像头画面中的人物与键盘检测](docs/screenshots/ai.jpg) |
+| 落雪音乐 · 正在播放《慌啥子嘛（赵本山版）》 | 星际突围 · 触屏街机实录 |
+| ![落雪音乐播放《慌啥子嘛（赵本山版）》](docs/screenshots/music.jpg) | ![拖动飞船穿过弹幕，自动开火击破敌机](docs/screenshots/games.gif) |
 | 任务管理器 | 电源操作 |
 | ![任务管理器](docs/screenshots/tasks.jpg) | ![电源菜单](docs/screenshots/power.jpg) |
 
