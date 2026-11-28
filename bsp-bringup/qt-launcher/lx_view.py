@@ -2,6 +2,7 @@
 import mmap
 import os
 from pathlib import Path
+import signal
 import struct
 import subprocess
 import sys
@@ -76,11 +77,8 @@ class LxView(QQuickPaintedItem):
         self.changed.emit()
         self.frame = Path(f"/dev/lx-session/frame-{app}/Xvfb_screen0")
         try:
-            if not self.sessions:
-                subprocess.run(STORAGE + ["acquire"], check=True)
             self.frame.unlink(missing_ok=True)
-            self.process = subprocess.Popen(["unshare", "--mount", "--propagation", "private",
-                "--pid", "--fork", "--kill-child", "/bin/sh", str(APP_DIR / "lx-session"), app, uri],
+            self.process = subprocess.Popen(STORAGE + ["launch", app, uri],
                 stdin=subprocess.PIPE, start_new_session=True)
         except (OSError, subprocess.SubprocessError):
             if not self.sessions:
@@ -160,7 +158,11 @@ class LxView(QQuickPaintedItem):
                 try:
                     self.process.wait(timeout=1)
                 except subprocess.TimeoutExpired:
-                    self.process.kill()
+                    # 同时结束尚在准备 SD 卡的子进程，或已经创建的应用命名空间。
+                    try:
+                        os.killpg(self.process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
             self.process.wait()
             self.process.stdin.close()
             self.process = None

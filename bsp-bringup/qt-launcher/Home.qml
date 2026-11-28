@@ -195,6 +195,7 @@ Window {
         if (index === 18 || index === 24 || index === 27)
             musicPlayer.stop()
         Qt.inputMethod.hide()
+        if (index === 24) lx.start("music")
         page = index
         console.log("Launcher page", page)
         if (leavingCamera)
@@ -209,7 +210,10 @@ Window {
             Qt.inputMethod.hide()
             return
         }
-        if (page === 24 || page === 26)
+        if (page === 24) {
+            folder = -1
+            openPage(-1)
+        } else if (page === 26)
             openPage(3)
         else if (page >= 0)
             openPage(-1)
@@ -349,7 +353,7 @@ Window {
             color: back.pressed ? "#3b5367" : "#293e51"
             Text {
                 anchors.centerIn: parent
-                text: (window.page === 24 || window.page === 26) ? "‹  返回音乐" : window.page >= 0 && window.folder >= 0 ? "‹  返回分类" : "‹  首页"
+                text: window.page === 24 ? "‹  首页" : window.page === 26 ? "‹  返回音乐" : window.page >= 0 && window.folder >= 0 ? "‹  返回分类" : "‹  首页"
                 color: "white"
                 font.family: window.menuFont
                 font.pixelSize: 20
@@ -1108,7 +1112,11 @@ Window {
         required property string application
         anchors { top: topBar.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
         onVisibleChanged: {
-            if (visible) { start(application); if (running) foreground(true); forceActiveFocus() }
+            if (visible) {
+                if (application === "bilibili") start(application)
+                if (running) foreground(true)
+                forceActiveFocus()
+            }
             else if (application === "bilibili") stop()
             else if (running) foreground(false)
         }

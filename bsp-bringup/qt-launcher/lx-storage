@@ -2,11 +2,21 @@
 # The Qt mount namespace owns one SD image shared by the isolated app sessions.
 set -eu
 base=/dev/lx-session
+if [ "$1" = launch ]; then
+    # Qt 立即取得这个会话的 PID，挂载期间也能返回首页或由任务管理器关闭。
+    /bin/sh "$0" acquire
+    exec unshare --mount --propagation private --pid --fork --kill-child /bin/sh "$(dirname "$0")/lx-session" "$2" "$3"
+fi
+mkdir -p "$base"
+exec 9>"$base/storage.lock"
+flock -x 9
 if [ "$1" = release ]; then
     if mountpoint -q "$base/root"; then umount "$base/root"; fi
     if mountpoint -q "$base/card"; then umount "$base/card"; fi
     exit
 fi
+[ "$1" = acquire ]
+mountpoint -q "$base/root" && exit 0
 test "$(cat /sys/block/mmcblk1/device/type)" = SD
 mkdir -p "$base/card" "$base/root"
 mountpoint -q "$base/card" || mount -t vfat -o ro,nodev,nosuid,noexec /dev/mmcblk1p1 "$base/card"
