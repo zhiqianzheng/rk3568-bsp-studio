@@ -1,5 +1,6 @@
 """Streaming Chinese/English recognition for board dictation and the private accelerator."""
 import json
+import os
 from pathlib import Path
 import struct
 import sys
@@ -12,6 +13,7 @@ HEADER = struct.Struct("!cII")
 def load_model(directory):
     runtime = directory / "runtime"
     if runtime.is_dir():
+        os.environ["OPENBLAS_NUM_THREADS"] = "1"
         sys.path.insert(0, str(runtime))
     import sherpa_onnx
     return sherpa_onnx.OnlineRecognizer.from_transducer(
