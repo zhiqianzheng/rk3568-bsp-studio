@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+&i2c0 {
+	pmic@20 {
+		compatible = "rockchip,rk809";
+		reg = <0x20>;
+		interrupt-parent = <&gpio0>;
+		interrupts = <RK_PA3 IRQ_TYPE_LEVEL_LOW>;
+		vcc5-supply = <&vcc3v3_system>;
+		vcc6-supply = <&vcc3v3_system>;
+		vcc7-supply = <&vcc3v3_system>;
+
+		codec: codec {
+			compatible = "rockchip,rk817-codec";
+			#sound-dai-cells = <0>;
+			clocks = <&cru I2S1_MCLKOUT>;
+			clock-names = "mclk";
+			mic-in-differential;
+		};
+
+		regulators {
+			/* Both DSI transmitters and the CSI receiver share these rails. */
+			vdda0v9_image: LDO_REG1 {
+				regulator-name = "vdda0v9-image";
+				regulator-min-microvolt = <900000>;
+				regulator-max-microvolt = <900000>;
+				regulator-boot-on;
+				regulator-always-on;
+			};
+
+			/* RK809 LDO4 supplies the codec I/O and RK3568 VCCIO1. */
+			vccio_audio: LDO_REG4 {
+				regulator-name = "vccio-audio";
+				regulator-min-microvolt = <3000000>;
+				regulator-max-microvolt = <3000000>;
+				regulator-boot-on;
+				regulator-always-on;
+			};
+
+			vcca1v8_image: LDO_REG9 {
+				regulator-name = "vcca1v8-image";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-boot-on;
+				regulator-always-on;
+			};
+		};
+	};
+};
+
+/ {
+	sound-rk809 {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "RK809 Audio";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,mclk-fs = <256>;
+
+		simple-audio-card,cpu {
+			sound-dai = <&i2s1_8ch>;
+		};
+
+		simple-audio-card,codec {
+			sound-dai = <&codec>;
+		};
+	};
+};
+
+&i2s1_8ch {
+	rockchip,trcm-sync-tx-only;
+	/* RK809 从 SoC 接收 MCLK，同时选择 TX 源并开启引脚输出。 */
+	assigned-clocks = <&cru I2S1_MCLKOUT>, <&cru I2S1_MCLK_TX_IOE>;
+	assigned-clock-parents = <&cru I2S1_MCLKOUT_TX>, <&cru I2S1_MCLKOUT_TX>;
+	pinctrl-0 = <&i2s1m0_mclk &i2s1m0_sclktx &i2s1m0_lrcktx
+		     &i2s1m0_sdo0 &i2s1m0_sdi0>;
+	status = "okay";
+};
+
+&pmu_io_domains {
+	vccio1-supply = <&vccio_audio>;
+};

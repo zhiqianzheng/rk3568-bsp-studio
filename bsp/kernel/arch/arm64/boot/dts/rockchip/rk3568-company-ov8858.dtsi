@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+/ {
+	camera_xvclk: camera-xvclk {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <24000000>;
+	};
+};
+
+&CAM_I2C {
+	status = "okay";
+
+	camera@36 {
+		compatible = "ovti,ov8858";
+		reg = <0x36>;
+		clocks = <&camera_xvclk>;
+		clock-names = "xvclk";
+		power-gpios = <&gpio4 CAM_POWER_PIN GPIO_ACTIVE_HIGH>;
+		/* This driver drives both signals to logic 1 for normal operation. */
+		reset-gpios = <CAM_RESET_GPIO GPIO_ACTIVE_HIGH>;
+		pwdn-gpios = <&gpio0 CAM_PWDN_PIN GPIO_ACTIVE_HIGH>;
+		rockchip,camera-module-index = <CAM_INDEX>;
+		rockchip,camera-module-facing = "back";
+		rockchip,camera-module-name = "EBF410127V1";
+		rockchip,camera-module-lens-name = "OV8858-module";
+
+		port {
+			camera_out: endpoint {
+				remote-endpoint = <&camera_dphy_in>;
+				data-lanes = <1 2>;
+			};
+		};
+	};
+};
+
+&csi2_dphy_hw {
+	status = "okay";
+};
+
+&CAM_DPHY {
+	status = "okay";
+
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@0 {
+			reg = <0>;
+
+			camera_dphy_in: endpoint {
+				remote-endpoint = <&camera_out>;
+				data-lanes = <1 2>;
+			};
+		};
+
+		port@1 {
+			reg = <1>;
+
+			camera_dphy_out: endpoint {
+				remote-endpoint = <&camera_receiver_in>;
+			};
+		};
+	};
+};
+
+&rkisp {
+	status = "okay";
+};
+
+&rkisp_mmu {
+	status = "okay";
+};
+
+&rkisp_vir0 {
+	status = "okay";
+
+	port {
+		camera_receiver_in: endpoint {
+			remote-endpoint = <&camera_dphy_out>;
+		};
+	};
+};

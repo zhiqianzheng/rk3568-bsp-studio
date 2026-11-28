@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+
+export USER=boardterm LOGNAME=boardterm HOME=/home/boardterm
+export SHELL=/bin/bash TERM=xterm-256color
+export PATH=/usr/local/bin:/usr/bin:/bin
+cd "$HOME"
+exec /usr/bin/setpriv --reuid boardterm --regid boardterm --init-groups /bin/bash --noprofile -i

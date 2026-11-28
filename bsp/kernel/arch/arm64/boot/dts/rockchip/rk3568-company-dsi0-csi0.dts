@@ -1,0 +1,4 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+#include "rk3568-company-csi0.dts"
+#include "rk3568-company-dsi0-wiring.dtsi"
+#include "rk3568-company-ek79007.dtsi"

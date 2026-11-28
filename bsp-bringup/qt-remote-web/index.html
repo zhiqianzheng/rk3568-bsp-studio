@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>郑智乾的RK3568 BSP开发</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui,sans-serif;background:#101923;color:#eff7fc}
+body{margin:0}main{width:min(1080px,calc(100vw - 28px));margin:24px auto}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:12px}
+h1{font-size:22px;margin:0 auto 0 0}p{color:#aec4d3}form{margin:15vh auto;max-width:340px}
+label{display:grid;gap:10px;color:#d3e4ef}input,button{font:inherit;border:1px solid #51758a;border-radius:7px;padding:9px 13px;color:#eff7fc;background:#244459}
+form input{width:100%;box-sizing:border-box}form button{margin-top:12px}
+img{display:block;width:100%;height:auto;aspect-ratio:1024/600;background:#182c39;border-radius:8px;touch-action:none;user-select:none;-webkit-user-drag:none}
+[hidden]{display:none!important}#status{font-size:14px;color:#9dd9c3}
+</style>
+<script defer src="/rk3568/viewer.js"></script>
+</head>
+<body><main>
+<form id="login" hidden><h1>郑智乾的RK3568 BSP开发</h1><p>使用板端「系统工具 → 远程控制」显示的访问码。</p>
+<label>访问码<input id="password" type="password" autocomplete="current-password" maxlength="128" required></label>
+<button>登录</button><p id="loginStatus" role="status"></p></form>
+<section id="desktop" hidden>
+<header><h1>郑智乾的RK3568 BSP开发</h1><span id="status" role="status"></span><button id="expand">全屏</button><button id="logout">退出</button></header>
+<img id="screen" draggable="false" alt="开发板 Qt 实时画面">
+</section>
+</main></body>
+</html>

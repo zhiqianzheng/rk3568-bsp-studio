@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+#include "rk3568-company-dsi0-csi0.dts"
+
+&i2c3 {
+	/* J14 第 3 脚为 SDA，第 5 脚为 SCL，使用 I2C3 的 M0 复用。 */
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c3m0_xfer>;
+	clock-frequency = <100000>;
+	status = "okay";
+
+	color-sensor@29 {
+		/* TCS3472 系列共用驱动，通过 ID 寄存器区分芯片型号。 */
+		compatible = "taos,tcs3472";
+		reg = <0x29>;
+		/* J14 第 11 脚连接开漏 INT，下降沿触发 IIO 阈值事件。 */
+		interrupt-parent = <&gpio3>;
+		interrupts = <RK_PA5 IRQ_TYPE_EDGE_FALLING>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&color_sensor_int>;
+	};
+};
+
+&pinctrl {
+	color-sensor {
+		color_sensor_int: color-sensor-int {
+			rockchip,pins = <3 RK_PA5 0 &pcfg_pull_up>;
+		};
+	};
+};
+
+&pwm10 {
+	/* 继承 SoC 的 active 引脚状态，PWM10_M0 输出到 J14 第 33 脚。 */
+	status = "okay";
+};

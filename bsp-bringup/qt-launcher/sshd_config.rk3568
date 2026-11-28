@@ -1,0 +1,14 @@
+Port 22
+AddressFamily inet
+HostKey /etc/ssh/ssh_host_ed25519_key
+PidFile /run/sshd-rk3568.pid
+PermitRootLogin no
+AllowUsers boardterm
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+AuthorizedKeysFile /etc/ssh/authorized_keys/%u
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM yes
+DisableForwarding yes
+Subsystem sftp internal-sftp

@@ -1,0 +1,39 @@
+#!/bin/sh
+set -eu
+export HOME=/home/music USER=music LOGNAME=music DISPLAY=:74 LANG=C.UTF-8
+export XDG_RUNTIME_DIR=/tmp/runtime XAUTHORITY=/tmp/runtime/Xauthority
+mkdir -m700 -p "$XDG_RUNTIME_DIR"
+touch "$XAUTHORITY"
+xauth add "$DISPLAY" . "$(mcookie)"
+Xvfb "$DISPLAY" -screen 0 1024x600x24 -fbdir /run/frame -nolisten tcp -auth "$XAUTHORITY" &
+xp=$!
+trap 'kill "$xp" 2>/dev/null || true' EXIT
+i=0
+until xdpyinfo >/dev/null 2>&1; do i=$((i+1)); [ "$i" -lt 60 ]; sleep 0.1; done
+case "${1:-music}" in
+    music) class=lx-music; set -- /opt/lx-music-desktop/lx-music-desktop ;;
+    bilibili)
+        class=bilibili
+        export HOME=/home/bilibili ELECTRON_FORCE_IS_PACKAGED=true
+        base=/opt/apps/io.github.msojocs.bilibili/files/bin
+        set -- "$base/electron/electron" "$base/app/app.asar" --window-size=1024,600 --lang=zh-CN
+        ;;
+    *) exit 2 ;;
+esac
+dbus-run-session -- "$@" --disable-gpu --no-first-run --window-position=0,0 &
+player=$!
+while kill -0 "$player" 2>/dev/null; do
+    if IFS=" " read -r command args; then
+        x=${args%% *}; y=${args#* }
+        case "$command" in
+            down) wid=$(xdotool search --onlyvisible --class "$class" | tail -1); [ -z "$wid" ] || xdotool windowfocus "$wid" || true; xdotool mousemove "$x" "$y" mousedown 1 ;;
+            up) xdotool mousemove "$x" "$y" mouseup 1 ;;
+            search) /opt/lx-music-desktop/lx-music-desktop --disable-gpu "lxmusic://music/search/kw/$args" </dev/null >/dev/null 2>&1 & ;;
+            wheel) xdotool click "$x" ;;
+            key) xdotool key "$x" ;;
+            text) xdotool type -- "$args" ;;
+        esac
+    else
+        break
+    fi
+done

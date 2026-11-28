@@ -1,0 +1,61 @@
+#!/bin/sh
+# Qt runs this helper inside a private mount namespace.
+set -eu
+base=/dev/lx-session
+root=$base/root
+mountpoint -q "$root"
+if [ "$1" = music ]; then
+    /usr/bin/python3 /opt/qt-launcher/lx-source-update.py "$root" || echo "LX source update failed" >&2
+fi
+frame="$base/frame-$1"
+mount -t tmpfs -o mode=755 tmpfs "$root/dev"
+for dev in null zero random urandom; do
+    touch "$root/dev/$dev"
+    mount --bind "/dev/$dev" "$root/dev/$dev"
+done
+mkdir -p "$root/dev/shm" "$root/dev/snd"
+mount -t tmpfs -o mode=1777,size=128m tmpfs "$root/dev/shm"
+for dev in controlC0 pcmC0D0p timer; do
+    # Private nodes allow playback without changing global device permissions.
+    if [ "$dev" = pcmC0D0p ] && [ -S /run/qt-audio/native ]; then continue; fi
+    target=/dev/snd/$dev
+    major=$(stat -c %t "$target")
+    minor=$(stat -c %T "$target")
+    mknod -m 600 "$root/dev/snd/$dev" c "$((0x$major))" "$((0x$minor))"
+    chown 1200 "$root/dev/snd/$dev"
+done
+if [ -S /run/qt-audio/native ]; then
+    libs="$root/run/qt-audio-libs"
+    mkdir -p "$libs"
+    mount -t tmpfs -o size=1m,mode=755 tmpfs "$libs"
+    ldd /opt/qt-launcher/mixer/lib/libasound_module_pcm_pulse.so |
+        awk '$2 == "=>" && $3 ~ /^\// { print $3 }' |
+        while read -r dep; do
+            if [ ! -e "$root$dep" ]; then
+                dest="$libs/${dep##*/}"
+                touch "$dest"
+                mount --bind "$dep" "$dest"
+                mount -o remount,bind,ro "$dest"
+            fi
+        done
+    for file in lx-audio.conf mixer/lib/libasound_module_pcm_pulse.so; do
+        case "$file" in
+            *.so) dest=rk-pulse-pcm.so ;;
+            *) dest=lx-audio.conf ;;
+        esac
+        touch "$root/run/$dest"
+        mount --bind "/opt/qt-launcher/$file" "$root/run/$dest"
+    done
+    mount --bind /opt/qt-launcher/lx-audio.conf "$root/etc/asound.conf"
+    for entry in native cookie; do
+        touch "$root/run/qt-audio-$entry"
+        mount --bind "/run/qt-audio/$entry" "$root/run/qt-audio-$entry"
+    done
+fi
+mount -t proc -o nosuid,nodev,noexec proc "$root/proc"
+mount --bind /etc/resolv.conf "$root/etc/resolv.conf"
+mount -t tmpfs -o mode=1777,size=128m tmpfs "$root/tmp"
+mkdir -p "$frame"
+mount --bind "$frame" "$root/run/frame"
+chown 1200 "$frame"
+exec /usr/bin/setpriv --no-new-privs /usr/bin/python3 /opt/qt-launcher/lx-pivot.py "$root" "${1:-music}"

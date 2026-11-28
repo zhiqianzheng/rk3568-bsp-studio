@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+#include "rk3568-company-dsi0-csi0-servo-color.dts"
+
+/ {
+	ambient-sensor {
+		compatible = "dht11";
+		/* J14 物理第 15 脚。DATA 为 3.3 V 单总线，不占用 I2C3。 */
+		gpios = <&gpio3 RK_PA7 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&dht11_data>;
+	};
+
+	ultrasonic-sensor {
+		compatible = "elecfreaks,hc-sr04";
+		/* J14 第 12 脚 Trig，32 脚 Echo；Echo 由外部电路降至 3.3 V。 */
+		trig-gpios = <&gpio3 RK_PB1 GPIO_ACTIVE_HIGH>;
+		echo-gpios = <&gpio3 RK_PB2 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+&pinctrl {
+	ambient-sensor {
+		dht11_data: dht11-data {
+			rockchip,pins = <3 RK_PA7 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+	};
+};
+
+/* MPU-6050 使用 J14 第 27 脚 SDA、第 28 脚 SCL。 */
+&i2c5 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c5m0_xfer>;
+	clock-frequency = <100000>;
+	status = "okay";
+};
+
+&i2c0 {
+	pmic@20 {
+		regulators {
+			/* 原理图第 5 页，RK809 的 BUCK4 输出 VDD_NPU。 */
+			vdd_npu: DCDC_REG4 {
+				regulator-name = "vdd-npu";
+				regulator-min-microvolt = <850000>;
+				regulator-max-microvolt = <1000000>;
+				regulator-init-microvolt = <900000>;
+				regulator-boot-on;
+				regulator-always-on;
+			};
+		};
+	};
+};
+
+&power {
+	/* PMU 先启用 VDD_NPU，再解除 NPU 电源域空闲状态。 */
+	npu-supply = <&vdd_npu>;
+};
+
+&rknpu {
+	interrupt-names = "npu_irq";
+	rknpu-supply = <&vdd_npu>;
+	status = "okay";
+};
+
+&rknpu_mmu {
+	status = "okay";
+};
+
+/* J14 8/10 脚，AS608 的 3.3 V TTL 双向串口。 */
+&uart3 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart3m1_xfer>;
+	status = "okay";
+};
+
+/* J14 16/18 脚，北斗模块的 3.3 V TTL 串口。 */
+&uart8 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart8m1_xfer>;
+	status = "okay";
+};
+
+/* J14 35/37 脚，PN532 的 HSU 双向串口。 */
+&uart7 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart7m1_xfer>;
+	status = "okay";
+};
+
+/* J14 第 19 脚输出单线灯带数据，只复用 SPI3 MOSI。 */
+&spi3 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&rgb_spi_mosi>;
+	/delete-property/ pinctrl-1;
+	num-cs = <1>;
+	status = "okay";
+
+	led-strip@0 {
+		compatible = "worldsemi,ws2812b";
+		reg = <0>;
+		spi-max-frequency = <2400000>;
+	};
+};
+
+&pinctrl {
+	rgb-strip {
+		rgb_spi_mosi: rgb-spi-mosi {
+			rockchip,pins = <4 RK_PC3 2 &pcfg_pull_none>;
+		};
+	};
+};
+
+/* J15 耳机线控的检测电压接 SARADC_VIN1，ADC 的 1.8 V 参考电源来自 RK809 LDO7。 */
+&i2c0 {
+	pmic@20 {
+		regulators {
+			headset_adc_vref: LDO_REG7 {
+				regulator-name = "vcca-1v8";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-boot-on;
+				regulator-always-on;
+			};
+		};
+	};
+};
+
+&saradc {
+	vref-supply = <&headset_adc_vref>;
+	status = "okay";
+};

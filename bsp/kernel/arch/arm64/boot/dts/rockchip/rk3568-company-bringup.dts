@@ -1,0 +1,318 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/dts-v1/;
+
+#include "rk3568.dtsi"
+
+/ {
+	model = "RK3568 company board Linux bring-up";
+	compatible = "rockchip,rk3568";
+
+	vcc3v3_system: regulator-system-3v3 {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc3v3-system";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-always-on;
+	};
+
+	/* 原理图第 29 页，U32 将 VDD_12V 降压为 J19 的 MINIPCIE_3V3。 */
+	vcc3v3_minipcie: regulator-minipcie-3v3 {
+		compatible = "regulator-fixed";
+		regulator-name = "minipcie-3v3";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		/* GPIO0_D4 拉高 MINIPCIE_PWR_EN 后，U32 才给插槽供电。 */
+		gpio = <&gpio0 RK_PD4 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
+	sata_5v: regulator-sata-5v {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc5v0-sata";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		gpio = <&gpio0 RK_PD3 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <20000>;
+	};
+
+	vcc_1v8: regulator-vcc-1v8 {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc-1v8";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		regulator-always-on;
+	};
+
+	usb_vbus0: regulator-usb-vbus0 {
+		compatible = "regulator-fixed";
+		regulator-name = "usb-vbus0";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		gpio = <&gpio0 RK_PD5 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
+	usb_vbus1: regulator-usb-vbus1 {
+		compatible = "regulator-fixed";
+		regulator-name = "usb-vbus1";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		gpio = <&gpio0 RK_PD6 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
+	chosen {
+		stdout-path = "serial2:1500000n8";
+	};
+};
+
+&uart2 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart2m0_xfer>;
+	status = "okay";
+};
+
+/* The video decoder remains disabled until its board supply is described. */
+&rkvdec {
+	/delete-property/ vdec-supply;
+};
+
+&rknpu {
+	status = "disabled";
+};
+
+&rknpu_mmu {
+	status = "disabled";
+};
+
+/*
+ * U13 eMMC on the dedicated RK3568 pads. The first test keeps the
+ * firmware-established supplies and limits the bus to legacy/MMC HS speeds.
+ */
+&sdhci {
+	bus-width = <8>;
+	non-removable;
+	max-frequency = <52000000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&emmc_bus8 &emmc_clk &emmc_cmd>;
+	status = "okay";
+};
+
+&pmu_io_domains {
+	vccio4-supply = <&vcc_1v8>;
+	vccio6-supply = <&vcc_1v8>;
+	status = "okay";
+};
+
+/* ETH0 (J6): RTL8211F supplies the 125 MHz reference through R136. */
+&gmac0 {
+	phy-mode = "rgmii";
+	clock_in_out = "input";
+	assigned-clocks = <&cru SCLK_GMAC0_RX_TX>, <&cru SCLK_GMAC0>;
+	assigned-clock-parents = <&cru SCLK_GMAC0_RGMII_SPEED>, <&gmac0_clkin>;
+
+	pinctrl-names = "default";
+	pinctrl-0 = <&gmac0_miim &gmac0_tx_bus2 &gmac0_rx_bus2
+		     &gmac0_rgmii_clk &gmac0_rgmii_bus &gmac0_clkinout>;
+	phy-handle = <&board_gmac0_phy>;
+
+	/* Both RGMII delays are supplied by the RK3568 MAC. */
+	tx_delay = <0x3c>;
+	rx_delay = <0x2f>;
+	status = "okay";
+};
+
+&mdio0 {
+	board_gmac0_phy: ethernet-phy@1 {
+		compatible = "ethernet-phy-ieee802.3-c22";
+		reg = <1>;
+		reset-gpios = <&gpio2 RK_PD3 GPIO_ACTIVE_LOW>;
+		reset-assert-us = <20000>;
+		reset-deassert-us = <100000>;
+	};
+};
+
+/* ETH1 (J7): GMAC1 M1 pins and the RTL8211F's reference clock. */
+&gmac1 {
+	phy-mode = "rgmii";
+	clock_in_out = "input";
+	assigned-clocks = <&cru SCLK_GMAC1_RX_TX>, <&cru SCLK_GMAC1>;
+	assigned-clock-parents = <&cru SCLK_GMAC1_RGMII_SPEED>, <&gmac1_clkin>;
+
+	pinctrl-names = "default";
+	pinctrl-0 = <&gmac1m1_miim &gmac1m1_tx_bus2 &gmac1m1_rx_bus2
+		     &gmac1m1_rgmii_clk &gmac1m1_rgmii_bus &gmac1m1_clkinout>;
+	phy-handle = <&board_gmac1_phy>;
+	/* Release the PHY from reset before the MDIO bus probes its ID. */
+	snps,reset-gpios = <&gpio3 RK_PA2 GPIO_ACTIVE_LOW>;
+	snps,reset-delays-us = <0 20000 100000>;
+
+	tx_delay = <0x3c>;
+	rx_delay = <0x2f>;
+	status = "okay";
+};
+
+&mdio1 {
+	board_gmac1_phy: ethernet-phy@2 {
+		compatible = "ethernet-phy-ieee802.3-c22";
+		reg = <2>;
+	};
+};
+
+&i2c0 {
+	status = "okay";
+
+	rtc@51 {
+		compatible = "haoyu,hym8563";
+		reg = <0x51>;
+		#clock-cells = <0>;
+	};
+};
+
+/* Board SATA0 uses the OTG SuperSpeed PHY lane dedicated to its connector. */
+&combphy0_us {
+	status = "okay";
+};
+
+&sata0 {
+	target-supply = <&sata_5v>;
+	status = "okay";
+};
+
+&combphy1_usq {
+	status = "okay";
+};
+
+&usb2phy0 {
+	status = "okay";
+};
+
+&u2phy0_host {
+	phy-supply = <&usb_vbus0>;
+	status = "okay";
+};
+
+&usbhost30 {
+	status = "okay";
+};
+
+&usbhost_dwc3 {
+	status = "okay";
+};
+
+&usb2phy1 {
+	status = "okay";
+};
+
+&u2phy1_otg {
+	phy-supply = <&usb_vbus1>;
+	status = "okay";
+};
+
+&usb_host0_ehci {
+	status = "okay";
+};
+
+&usb_host0_ohci {
+	status = "okay";
+};
+
+/* J19 的 36/38 脚连接 USB2_HOST3，用于 Mini PCIe 模组的蓝牙。 */
+&u2phy1_host {
+	status = "okay";
+};
+
+&usb_host1_ehci {
+	status = "okay";
+};
+
+&usb_host1_ohci {
+	status = "okay";
+};
+
+/* J5 microSD. Start with 3.3 V signaling and leave UHS disabled. */
+&sdmmc0 {
+	bus-width = <4>;
+	cap-sd-highspeed;
+	disable-wp;
+	no-1-8-v;
+	no-mmc;
+	no-sdio;
+	max-frequency = <50000000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&sdmmc0_bus4 &sdmmc0_clk &sdmmc0_cmd &sdmmc0_det>;
+	status = "okay";
+};
+
+/*
+ * J19 的高速信号见原理图第 29 页，RK3568 端见第 13 页。
+ * 23/25 脚接 PCIE20_RXN/RXP，31/33 脚接 PCIE20_TXN/TXP。
+ * rk356x.dtsi 已用 phys 和 PHY_TYPE_PCIE 将这组共享高速引脚配置为 PCIe。
+ * 11/13 脚接 PCIE20_REFCLKN/P，对应 SoC 的 V25/V24 球位。
+ * 参考时钟配置由 Combo PHY 2 继承，板级只需启用 PHY。
+ */
+&combphy2_psq {
+	status = "okay";
+};
+
+&pcie2x1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&minipcie_m1_sideband>;
+	/*
+	 * J19 第 22 脚的 PCIE20_PERSTn_M1 接 GPIO3_C1，低电平复位。
+	 * 当前 Rockchip 主控驱动写 0 复位、写 1 释放，因此这里
+	 * 设为 GPIO_ACTIVE_HIGH，使驱动写入值与实际电平一致。
+	 */
+	reset-gpios = <&gpio3 RK_PC1 GPIO_ACTIVE_HIGH>;
+	/* 主控通过此电源引用打开插槽 3.3 V。 */
+	vpcie3v3-supply = <&vcc3v3_minipcie>;
+	status = "okay";
+};
+
+&pinctrl {
+	minipcie {
+		minipcie_m1_sideband: minipcie-m1-sideband {
+			/*
+			 * J19 第 7 脚 PCIE20_CLKREQn_M1 接 GPIO2_D0。
+			 * J19 第 1 脚 PCIE20_WAKEn_M1 接 GPIO2_D1。
+			 * 两个引脚的功能值 4 选择 PCIe M1 复用。
+			 */
+			rockchip,pins = <2 RK_PD0 4 &pcfg_pull_none>,
+					<2 RK_PD1 4 &pcfg_pull_none>;
+		};
+	};
+};
+
+&gpio3 {
+	minipcie-wlan-enable-hog {
+		gpio-hog;
+		/* J19 第 20 脚 MINIPCIE_nWDISABLE 接 GPIO3_C2，拉高允许无线工作。 */
+		gpios = <RK_PC2 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "minipcie-w-disable-n";
+	};
+};
+
+/* PCIe 3 PHY lane 0 goes to the first RTL8125BG and lane 1 to the second. */
+&pcie30phy {
+	status = "okay";
+};
+
+&pcie3x2 {
+	num-lanes = <1>;
+	max-link-speed = <2>;
+	rockchip,bifurcation;
+	/* The Rockchip host driver drives 0 during reset and 1 to release it. */
+	reset-gpios = <&gpio2 RK_PD4 GPIO_ACTIVE_HIGH>;
+	vpcie3v3-supply = <&vcc3v3_system>;
+	status = "okay";
+};
+
+&pcie3x1 {
+	max-link-speed = <2>;
+	rockchip,bifurcation;
+	reset-gpios = <&gpio2 RK_PD5 GPIO_ACTIVE_HIGH>;
+	vpcie3v3-supply = <&vcc3v3_system>;
+	status = "okay";
+};

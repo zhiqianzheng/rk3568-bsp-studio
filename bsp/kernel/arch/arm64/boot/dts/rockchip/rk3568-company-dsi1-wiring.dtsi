@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+/* J22, board schematic sheet 25. */
+#define LCD_DSI dsi1
+#define LCD_DPHY video_phy1
+#define LCD_VOP_EP vp0_out_dsi1
+#define LCD_DSI_EP dsi1_in_vp0
+#define LCD_PWM pwm5
+#define LCD_POWER_PIN RK_PB4
+#define LCD_RESET_GPIO &gpio3 RK_PC3
+#define LCD_TOUCH_BUS i2c5
+#define LCD_TOUCH_BANK gpio3
+#define LCD_TOUCH_IRQ RK_PA3
+#define LCD_TOUCH_RESET RK_PA4

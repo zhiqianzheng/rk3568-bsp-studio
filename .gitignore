@@ -1,0 +1,12 @@
+/work/
+__pycache__/
+*.pyc
+*.img
+*.ext4
+*.key
+*.pem
+*.log
+.env
+provider.json
+auth.json
+bridge-token

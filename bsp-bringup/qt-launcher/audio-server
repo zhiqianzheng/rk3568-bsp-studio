@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+app=/opt/qt-launcher
+mix=$app/mixer
+run=/run/qt-audio
+mkdir -p "$run"
+chmod 700 "$run"
+if [ ! -s "$run/cookie" ]; then
+    umask 077
+    head -c 256 /dev/urandom > "$run/cookie"
+fi
+chgrp 1200 "$run/cookie"
+chmod 440 "$run/cookie"
+export LD_LIBRARY_PATH="$mix/lib:$mix/modules:/usr/lib/aarch64-linux-gnu/pulseaudio:$app/a2dp/lib"
+export ALSA_CONFIG_PATH="$app/a2dp/alsa.conf" ALSA_PLUGIN_DIR="$app/a2dp/lib/alsa-lib"
+export DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/rk3568-bluetooth/bus
+export PULSE_RUNTIME_PATH="$run" PULSE_STATE_PATH="$run"
+exec "$mix/pulseaudio" -n --dl-search-path="$mix/modules" --daemonize=yes --exit-idle-time=-1 --use-pid-file=no --disable-shm=yes --log-target=file:/tmp/qt-audio-server.log \
+    -L "module-native-protocol-unix socket=$run/native auth-cookie=$run/cookie" \
+    -L "module-alsa-sink device=plughw:0,0 sink_name=board rate=44100 alternate_rate=44100 format=s16le channels=2 tsched=0" \
+    -L "module-suspend-on-idle timeout=2"

@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+app_dir=$(dirname "$0")
+if [ -S /run/qt-audio/native ]; then
+    export PULSE_SERVER=unix:/run/qt-audio/native PULSE_COOKIE=/run/qt-audio/cookie
+    exec "$app_dir/mixer/paplay" "$1"
+fi
+exec "$app_dir/audio-tinyplay" "$1" -D 0 -d 0

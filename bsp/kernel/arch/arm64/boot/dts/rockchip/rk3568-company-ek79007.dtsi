@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+#include <dt-bindings/display/drm_mipi_dsi.h>
+
+/ {
+	/* The carrier switches both rails with the same LCD_PWR_EN pin. */
+	lcd_5v: regulator-lcd-5v {
+		compatible = "regulator-fixed";
+		regulator-name = "lcd-5v";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		gpio = <&gpio4 LCD_POWER_PIN GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <20000>;
+	};
+
+	lcd_3v3: regulator-lcd-3v3 {
+		compatible = "regulator-fixed";
+		regulator-name = "lcd-3v3";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&gpio4 LCD_POWER_PIN GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <20000>;
+	};
+
+	lcd_backlight: backlight {
+		compatible = "pwm-backlight";
+		pwms = <&LCD_PWM 0 25000 0>;
+		power-supply = <&lcd_5v>;
+		brightness-levels = <0 32 64 96 128 160 192 224 255>;
+		default-brightness-level = <4>;
+	};
+};
+
+&vop {
+	/* HDMI may retune HPLL. Keep the panel pixel clock on VPLL. */
+	assigned-clocks = <&cru DCLK_VOP0>, <&cru DCLK_VOP1>;
+	assigned-clock-parents = <&cru PLL_VPLL>, <&pmucru PLL_HPLL>;
+	status = "okay";
+};
+
+&vop_mmu {
+	status = "okay";
+};
+
+&LCD_DPHY {
+	phy-supply = <&vcca1v8_image>;
+	status = "okay";
+};
+
+&LCD_PWM {
+	status = "okay";
+};
+
+&LCD_VOP_EP {
+	status = "okay";
+};
+
+&LCD_DSI_EP {
+	status = "okay";
+};
+
+&LCD_DSI {
+	rockchip,lane-rate = <340>;
+	status = "okay";
+
+	panel@0 {
+		compatible = "simple-panel-dsi";
+		reg = <0>;
+		power-supply = <&lcd_3v3>;
+		backlight = <&lcd_backlight>;
+		reset-gpios = <LCD_RESET_GPIO GPIO_ACTIVE_LOW>;
+		prepare-delay-ms = <20>;
+		reset-delay-ms = <20>;
+		init-delay-ms = <120>;
+		width-mm = <154>;
+		height-mm = <86>;
+		bpc = <8>;
+		dsi,lanes = <4>;
+		dsi,format = <MIPI_DSI_FMT_RGB888>;
+		dsi,flags = <(MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_BURST |
+			      MIPI_DSI_MODE_LPM)>;
+
+		/* Common EK79007 writes from the two module hardware sheets. */
+		panel-init-sequence = [
+			23 00 02 80 AC
+			23 00 02 81 B8
+			23 00 02 82 09
+			23 00 02 83 78
+			23 00 02 84 7F
+			23 00 02 85 BB
+			23 00 02 86 70
+		];
+
+		port {
+			lcd_panel_in: endpoint {
+				remote-endpoint = <&lcd_dsi_out>;
+			};
+		};
+
+		panel-timing {
+			clock-frequency = <51668640>;
+			hactive = <1024>;
+			hfront-porch = <160>;
+			hback-porch = <160>;
+			hsync-len = <10>;
+			vactive = <600>;
+			vfront-porch = <12>;
+			vback-porch = <23>;
+			vsync-len = <1>;
+		};
+	};
+
+	ports {
+		port@1 {
+			reg = <1>;
+
+			lcd_dsi_out: endpoint {
+				remote-endpoint = <&lcd_panel_in>;
+			};
+		};
+	};
+};
+
+&LCD_TOUCH_BUS {
+	status = "okay";
+
+	touchscreen@5d {
+		compatible = "goodix,gt911";
+		reg = <0x5d>;
+		interrupt-parent = <&LCD_TOUCH_BANK>;
+		interrupts = <LCD_TOUCH_IRQ IRQ_TYPE_EDGE_FALLING>;
+		irq-gpios = <&LCD_TOUCH_BANK LCD_TOUCH_IRQ GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&LCD_TOUCH_BANK LCD_TOUCH_RESET GPIO_ACTIVE_HIGH>;
+		AVDD28-supply = <&lcd_3v3>;
+		VDDIO-supply = <&lcd_3v3>;
+		touchscreen-size-x = <1024>;
+		touchscreen-size-y = <600>;
+	};
+};
+
+/* Keep the MIPI panel on VP0 and route HDMI video through VP1. */
+&hdmi {
+	status = "okay";
+};
+
+&vp1_out_hdmi {
+	status = "okay";
+};
+
+&hdmi_in_vp1 {
+	status = "okay";
+};

@@ -1,0 +1,62 @@
+# RK3568 BSP 开发 · LubanCat 2N
+
+在野火 LubanCat 2N 上，从 U-Boot、Linux 6.1 和板级设备树开始，做出一台能触屏操作、能联网、能接传感器、也能在板端跑视觉推理的 Linux 设备。当前系统从 eMMC 启动，日常操作进入 1024 × 600 的 Qt Quick 桌面。
+
+![开发板上的 Qt 主界面](docs/screenshots/home.jpg)
+
+**[外设型号与接线总图](docs/wiring/README.md)** · **[直接打开高清接线图](docs/wiring/项目接线图.png)** · **[板级调试复盘](docs/面试案例)**
+
+## 从上电到应用
+
+| 开发阶段 | 做过的工作 |
+|---|---|
+| 1 · 启动和存储 | 从参考 SDK 和 Rockchip 公开组件建立交叉构建环境，配置 U-Boot、串口控制台和板级启动参数，验证内核、DTB 和 BusyBox 根文件系统。把板端启动链和 Qt 系统迁到 eMMC，保留 SD 扩展存储。 |
+| 2 · 网络、显示和摄像头 | 调试以太网 PHY、链路协商与实际收发，区分 Link Up 和 ARP 可用性。点亮 EK79007 DSI 屏，校正 GT911 触摸方向；接入 OV8858、CSI 和 ISP，处理预览偏色、亮部紫块与显示比例。 |
+| 3 · 无线和设备管理 | 配置 Mini PCIe 供电、复位与引脚复用，适配 RTL8852BE 的 Wi-Fi 和蓝牙。Qt 提供 Wi-Fi 连接、热点、网络测试、蓝牙扫描配对、连接状态和设备信息。板端支持 SSH。 |
+| 4 · 外设和交互 | 将颜色、温湿度、六轴、霍尔、超声波、NFC、连续旋转舵机和 RGB 灯带接入 Qt。PN532 刷卡自动上报，可做签到和播报。指纹、北斗、热敏打印、SATA 和手柄都有对应入口；每个模块的实测范围见接线复核表。 |
+| 5 · 边缘 AI | YOLOv8n 在 RK3568 NPU 上进行目标检测，Qt 展示检测框、中文类别及置信度。手势识别有 HaGRID NPU 路径和 MediaPipe CPU 路径；普通话识别使用 Vosk。另有 AI 生图、壁纸图库和打印入口。 |
+| 6 · 音视频与桌面 | 增加触屏中文拼音、时间天气、桌面与开机壁纸、终端、FC 与触屏游戏。落雪音乐和哔哩哔哩从 SD 卡启动，落雪可在后台播放。板载扬声器、耳机和蓝牙音箱可切换，共用顶栏音量控制。 |
+| 7 · 语音、远程和系统控制 | Codex 聊天支持持续监听、暂停、文字记录、语音回复和重播；录放硬件统一使用 44.1 kHz，识别输入转换为 16 kHz。浏览器可查看 Qt 画面并发送触摸操作，终端与 Codex 对话页仅在板端显示。右上角任务管理器可结束应用，电源菜单提供关机、重启和挂起到内存。 |
+
+### 板端截图
+
+以下画面取自开发板，已遮去顶栏的网络标识。
+
+| 外设与环境 | YOLOv8n 板端 NPU 检测结果 |
+|---|---|
+| ![外设菜单](docs/screenshots/peripherals.jpg) | ![NPU 检测](docs/screenshots/ai.jpg) |
+| 音乐应用 | FC 与触屏游戏 |
+| ![音乐菜单](docs/screenshots/music.jpg) | ![游戏库](docs/screenshots/games.jpg) |
+| 任务管理器 | 电源操作 |
+| ![任务管理器](docs/screenshots/tasks.jpg) | ![电源菜单](docs/screenshots/power.jpg) |
+
+## 系统和源码
+
+启动路径为 **BootROM → Rockchip loader → U-Boot → Linux + DTB → 外层根文件系统的 qt-init → Debian 12 ARM64 → Qt Quick**。PID 1 挂载 eMMC 上的 Debian ext4 镜像，再为 Qt 建立独立挂载命名空间。桌面使用 Linux framebuffer；需要 X11 的桌面应用通过独立会话嵌入 Qt。
+
+| 目录 | 内容 |
+|---|---|
+| [bsp](bsp) 与 [configs](configs) | 相对固定上游版本的 U-Boot、Linux 源码覆盖层，板级设备树、PHY、ISP、IIO、rtw89 和构建配置 |
+| [qt-launcher](bsp-bringup/qt-launcher) | QML 页面、Python 控制器、板端启动和音频脚本、硬件看门狗、中文输入资源和游戏 |
+| [edge-ai](bsp-bringup/edge-ai) | 采集、模型转换与推理入口，RKNN Model Zoo 的项目修改 |
+| [qt-remote-web](bsp-bringup/qt-remote-web) | 浏览器界面、鉴权网关、画面与触摸事件传输 |
+| [board-test/tools](bsp-bringup/board-test/tools) | 帧缓冲测试图、V4L2 采集校验和曝光调试工具 |
+| [外设文档](docs/wiring) | 模块型号、物理脚号、电平转换、接线图及绘图源码 |
+
+## 还原源码与构建
+
+在装有 Git、curl、tar、sha256sum 和 AArch64 交叉工具链的 Linux 主机执行。脚本校验归档，将项目变更叠加到对应的上游版本。默认写入新建的 `work/`；也支持通过 `ARCHIVE_DIR` 指定已有的三个源码归档。
+
+```sh
+./scripts/prepare-sources.sh
+export ARCH=arm64 CROSS_COMPILE=aarch64-none-linux-gnu-
+mkdir -p work/kernel-out
+cp configs/linux.config work/kernel-out/.config
+make -C work/kernel O="$PWD/work/kernel-out" olddefconfig
+make -C work/kernel O="$PWD/work/kernel-out" -j"$(nproc)" Image rockchip/rk3568-company-dsi0-csi0-edge-ai.dtb
+make -C work/u-boot rk3568_company_bringup_defconfig
+```
+
+板端 AI 示例基于 `airockchip/rknn_model_zoo` 的提交 `837db8e992815ff8647eadb709f07067f4bc3a71`，在该版本应用 [Model Zoo 补丁](bsp-bringup/edge-ai/model-zoo.patch)。Qt 运行环境需要 Debian ARM64、PyQt5/Qt Quick、QMLTermWidget、音频工具及各应用对应的板端运行库。通常把启动器放在 `/opt/qt-launcher`，AI 工具与模型放在 `/opt/edge-ai`。各组件启动顺序见 [qt-init](bsp-bringup/qt-launcher/qt-init) 和 [start.sh](bsp-bringup/qt-launcher/start.sh)。
+
+此仓库发布项目代码与配置。完整可烧录镜像、SD 卡应用安装包、模型权重和单机账户数据需另行准备。云端对话和生图分别读取自己的凭据；使用者需配置自己的服务。项目保留各上游组件的许可文件及源码声明。

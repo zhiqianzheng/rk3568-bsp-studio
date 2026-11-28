@@ -1,0 +1,399 @@
+diff --git a/examples/yolov8/cpp/main.cc b/examples/yolov8/cpp/main.cc
+index b963901..ef8994a 100644
+--- a/examples/yolov8/cpp/main.cc
++++ b/examples/yolov8/cpp/main.cc
+@@ -29,104 +29,99 @@
+     #include "dma_alloc.hpp"
+ #endif
+ 
+-/*-------------------------------------------
+-                  Main Function
+--------------------------------------------*/
+-int main(int argc, char **argv)
++static int detect_image(rknn_app_context_t *context, const char *image_path,
++                        bool write_result)
+ {
+-    if (argc != 3)
+-    {
+-        printf("%s <model_path> <image_path>\n", argv[0]);
+-        return -1;
++    image_buffer_t image = {};
++    int ret = read_image(image_path, &image);
++    if (ret)
++        return ret;
++
++#if defined(RV1106_1103)
++    ret = dma_buf_alloc(RV1106_CMA_HEAP_PATH, image.size, &context->img_dma_buf.dma_buf_fd,
++                        (void **) &context->img_dma_buf.dma_buf_virt_addr);
++    if (ret) {
++        free(image.virt_addr);
++        return ret;
+     }
+-
+-    const char *model_path = argv[1];
+-    const char *image_path = argv[2];
+-
+-    int ret;
+-    rknn_app_context_t rknn_app_ctx;
+-    memset(&rknn_app_ctx, 0, sizeof(rknn_app_context_t));
+-
+-    init_post_process();
+-
+-    ret = init_yolov8_model(model_path, &rknn_app_ctx);
+-    if (ret != 0)
+-    {
+-        printf("init_yolov8_model fail! ret=%d model_path=%s\n", ret, model_path);
+-        goto out;
+-    }
+-
+-    image_buffer_t src_image;
+-    memset(&src_image, 0, sizeof(image_buffer_t));
+-    ret = read_image(image_path, &src_image);
+-
+-#if defined(RV1106_1103) 
+-    //RV1106 rga requires that input and output bufs are memory allocated by dma
+-    ret = dma_buf_alloc(RV1106_CMA_HEAP_PATH, src_image.size, &rknn_app_ctx.img_dma_buf.dma_buf_fd, 
+-                       (void **) & (rknn_app_ctx.img_dma_buf.dma_buf_virt_addr));
+-    memcpy(rknn_app_ctx.img_dma_buf.dma_buf_virt_addr, src_image.virt_addr, src_image.size);
+-    dma_sync_cpu_to_device(rknn_app_ctx.img_dma_buf.dma_buf_fd);
+-    free(src_image.virt_addr);
+-    src_image.virt_addr = (unsigned char *)rknn_app_ctx.img_dma_buf.dma_buf_virt_addr;
+-    src_image.fd = rknn_app_ctx.img_dma_buf.dma_buf_fd;
+-    rknn_app_ctx.img_dma_buf.size = src_image.size;
++    memcpy(context->img_dma_buf.dma_buf_virt_addr, image.virt_addr, image.size);
++    dma_sync_cpu_to_device(context->img_dma_buf.dma_buf_fd);
++    free(image.virt_addr);
++    image.virt_addr = (unsigned char *)context->img_dma_buf.dma_buf_virt_addr;
++    image.fd = context->img_dma_buf.dma_buf_fd;
++    context->img_dma_buf.size = image.size;
+ #endif
+-    
+-    if (ret != 0)
+-    {
+-        printf("read image fail! ret=%d image_path=%s\n", ret, image_path);
+-        goto out;
+-    }
+-
+-    object_detect_result_list od_results;
+ 
+-    ret = inference_yolov8_model(&rknn_app_ctx, &src_image, &od_results);
+-    if (ret != 0)
+-    {
+-        printf("init_yolov8_model fail! ret=%d\n", ret);
+-        goto out;
++    object_detect_result_list results;
++    ret = inference_yolov8_model(context, &image, &results);
++    if (!ret) {
++        for (int i = 0; i < results.count; i++) {
++            const object_detect_result *det = &results.results[i];
++            const char *label = coco_cls_to_name(det->cls_id);
++            const int x = det->box.left, y = det->box.top;
++            printf("%s @ (%d %d %d %d) %.3f\n", label, x, y,
++                   det->box.right, det->box.bottom, det->prop);
++            if (write_result) {
++                char text[256];
++                snprintf(text, sizeof(text), "%s %.1f%%", label, det->prop * 100);
++                draw_rectangle(&image, x, y, det->box.right - x, det->box.bottom - y,
++                               COLOR_BLUE, 3);
++                draw_text(&image, text, x, y - 20, COLOR_RED, 10);
++            }
++        }
++        if (write_result && write_image("out.png", &image) <= 0)
++            ret = -1;
+     }
+ 
+-    // 画框和概率
+-    char text[256];
+-    for (int i = 0; i < od_results.count; i++)
+-    {
+-        object_detect_result *det_result = &(od_results.results[i]);
+-        printf("%s @ (%d %d %d %d) %.3f\n", coco_cls_to_name(det_result->cls_id),
+-               det_result->box.left, det_result->box.top,
+-               det_result->box.right, det_result->box.bottom,
+-               det_result->prop);
+-        int x1 = det_result->box.left;
+-        int y1 = det_result->box.top;
+-        int x2 = det_result->box.right;
+-        int y2 = det_result->box.bottom;
+-
+-        draw_rectangle(&src_image, x1, y1, x2 - x1, y2 - y1, COLOR_BLUE, 3);
++#if defined(RV1106_1103)
++    dma_buf_free(context->img_dma_buf.size, &context->img_dma_buf.dma_buf_fd,
++                 context->img_dma_buf.dma_buf_virt_addr);
++#else
++    free(image.virt_addr);
++#endif
++    return ret;
++}
+ 
+-        sprintf(text, "%s %.1f%%", coco_cls_to_name(det_result->cls_id), det_result->prop * 100);
+-        draw_text(&src_image, text, x1, y1 - 20, COLOR_RED, 10);
++int main(int argc, char **argv)
++{
++    if (argc < 3 || argc > 4) {
++        fprintf(stderr, "%s <model_path> <image_path|--stream> [label_path]\n", argv[0]);
++        return 1;
+     }
+ 
+-    write_image("out.png", &src_image);
+-
+-out:
+-    deinit_post_process();
+-
+-    ret = release_yolov8_model(&rknn_app_ctx);
+-    if (ret != 0)
+-    {
+-        printf("release_yolov8_model fail! ret=%d\n", ret);
++    rknn_app_context_t context = {};
++    const char *label_path = argc == 4 ? argv[3] : "./model/coco_80_labels_list.txt";
++    const int class_count = init_post_process(label_path);
++    if (class_count < 1) {
++        fprintf(stderr, "Could not load labels from %s\n", label_path);
++        return 1;
+     }
+-
+-    if (src_image.virt_addr != NULL)
+-    {
+-#if defined(RV1106_1103) 
+-        dma_buf_free(rknn_app_ctx.img_dma_buf.size, &rknn_app_ctx.img_dma_buf.dma_buf_fd, 
+-                rknn_app_ctx.img_dma_buf.dma_buf_virt_addr);
+-#else
+-        free(src_image.virt_addr);
++    int ret = init_yolov8_model(argv[1], &context);
++    if (ret) {
++        fprintf(stderr, "Could not load RKNN detection model: %d\n", ret);
++#if !defined(RV1106_1103) && !defined(RKNPU1)
++    } else if (context.io_num.n_output % 3 != 0 || context.io_num.n_output < 6 ||
++               context.output_attrs[1].dims[1] != static_cast<unsigned>(class_count)) {
++        fprintf(stderr, "Model output and label count do not match\n");
++        ret = -1;
+ #endif
++    } else if (strcmp(argv[2], "--stream") == 0) {
++        // Qt sends one local frame path at a time. Keep the RKNN context loaded.
++        puts("FRAME_READY");
++        fflush(stdout);
++        char path[4096];
++        while (fgets(path, sizeof(path), stdin)) {
++            path[strcspn(path, "\r\n")] = '\0';
++            const int status = detect_image(&context, path, false);
++            printf("FRAME_END %d\n", status);
++            fflush(stdout);
++        }
++    } else {
++        ret = detect_image(&context, argv[2], true);
++        if (ret)
++            fprintf(stderr, "Could not process image %s: %d\n", argv[2], ret);
+     }
+ 
+-    return 0;
++    deinit_post_process();
++    return release_yolov8_model(&context) != 0 || ret != 0;
+ }
+diff --git a/examples/yolov8/cpp/postprocess.cc b/examples/yolov8/cpp/postprocess.cc
+index 91bddf1..ee06f25 100644
+--- a/examples/yolov8/cpp/postprocess.cc
++++ b/examples/yolov8/cpp/postprocess.cc
+@@ -23,79 +23,14 @@
+ 
+ #include <set>
+ #include <vector>
+-#define LABEL_NALE_TXT_PATH "./model/coco_80_labels_list.txt"
++#include <fstream>
++#include <string>
+ 
+-static char *labels[OBJ_CLASS_NUM];
++static std::vector<std::string> labels;
++static int class_count;
+ 
+ inline static int clamp(float val, int min, int max) { return val > min ? (val < max ? val : max) : min; }
+ 
+-static char *readLine(FILE *fp, char *buffer, int *len)
+-{
+-    int ch;
+-    int i = 0;
+-    size_t buff_len = 0;
+-
+-    buffer = (char *)malloc(buff_len + 1);
+-    if (!buffer)
+-        return NULL; // Out of memory
+-
+-    while ((ch = fgetc(fp)) != '\n' && ch != EOF)
+-    {
+-        buff_len++;
+-        void *tmp = realloc(buffer, buff_len + 1);
+-        if (tmp == NULL)
+-        {
+-            free(buffer);
+-            return NULL; // Out of memory
+-        }
+-        buffer = (char *)tmp;
+-
+-        buffer[i] = (char)ch;
+-        i++;
+-    }
+-    buffer[i] = '\0';
+-
+-    *len = buff_len;
+-
+-    // Detect end
+-    if (ch == EOF && (i == 0 || ferror(fp)))
+-    {
+-        free(buffer);
+-        return NULL;
+-    }
+-    return buffer;
+-}
+-
+-static int readLines(const char *fileName, char *lines[], int max_line)
+-{
+-    FILE *file = fopen(fileName, "r");
+-    char *s;
+-    int i = 0;
+-    int n = 0;
+-
+-    if (file == NULL)
+-    {
+-        printf("Open %s fail!\n", fileName);
+-        return -1;
+-    }
+-
+-    while ((s = readLine(file, s, &n)) != NULL)
+-    {
+-        lines[i++] = s;
+-        if (i >= max_line)
+-            break;
+-    }
+-    fclose(file);
+-    return i;
+-}
+-
+-static int loadLabelName(const char *locationFilename, char *label[])
+-{
+-    printf("load lable %s\n", locationFilename);
+-    readLines(locationFilename, label, OBJ_CLASS_NUM);
+-    return 0;
+-}
+-
+ static float CalculateOverlap(float xmin0, float ymin0, float xmax0, float ymax0, float xmin1, float ymin1, float xmax1,
+                               float ymax1)
+ {
+@@ -253,7 +188,7 @@ static int process_u8(uint8_t *box_tensor, int32_t box_zp, float box_scale,
+             }
+ 
+             uint8_t max_score = -score_zp;
+-            for (int c = 0; c < OBJ_CLASS_NUM; c++)
++            for (int c = 0; c < class_count; c++)
+             {
+                 if ((score_tensor[offset] > score_thres_u8) && (score_tensor[offset] > max_score))
+                 {
+@@ -326,7 +261,7 @@ static int process_i8(int8_t *box_tensor, int32_t box_zp, float box_scale,
+             }
+ 
+             int8_t max_score = -score_zp;
+-            for (int c= 0; c< OBJ_CLASS_NUM; c++){
++            for (int c= 0; c< class_count; c++){
+                 if ((score_tensor[offset] > score_thres_i8) && (score_tensor[offset] > max_score))
+                 {
+                     max_score = score_tensor[offset];
+@@ -391,7 +326,7 @@ static int process_fp32(float *box_tensor, float *score_tensor, float *score_sum
+             }
+ 
+             float max_score = 0;
+-            for (int c= 0; c< OBJ_CLASS_NUM; c++){
++            for (int c= 0; c< class_count; c++){
+                 if ((score_tensor[offset] > threshold) && (score_tensor[offset] > max_score))
+                 {
+                     max_score = score_tensor[offset];
+@@ -461,8 +396,8 @@ static int process_i8_rv1106(int8_t *box_tensor, int32_t box_zp, float box_scale
+             }
+ 
+             int8_t max_score = -score_zp;
+-            offset = offset * OBJ_CLASS_NUM;
+-            for (int c = 0; c < OBJ_CLASS_NUM; c++) {
++            offset = offset * class_count;
++            for (int c = 0; c < class_count; c++) {
+                 if ((score_tensor[offset + c] > score_thres_i8) && (score_tensor[offset + c] > max_score)) {
+                     max_score = score_tensor[offset + c]; //80类 [1, 80, 80, 80] 3588NCHW 1106NHWC
+                     max_class_id = c;
+@@ -555,7 +490,7 @@ int post_process(rknn_app_context_t *app_ctx, void *outputs, letterbox_t *letter
+         }
+         else
+         {
+-            printf("RV1106/1103 only support quantization mode\n", LABEL_NALE_TXT_PATH);
++            printf("RV1106/1103 only support quantization mode\n");
+             return -1;
+         }
+ 
+@@ -655,42 +590,27 @@ int post_process(rknn_app_context_t *app_ctx, void *outputs, letterbox_t *letter
+     return 0;
+ }
+ 
+-int init_post_process()
++int init_post_process(const char *label_path)
+ {
+-    int ret = 0;
+-    ret = loadLabelName(LABEL_NALE_TXT_PATH, labels);
+-    if (ret < 0)
+-    {
+-        printf("Load %s failed!\n", LABEL_NALE_TXT_PATH);
+-        return -1;
++    std::ifstream file(label_path);
++    for (std::string label; std::getline(file, label);) {
++        if (!label.empty() && label.back() == '\r')
++            label.pop_back();
++        if (label.empty())
++            return -1;
++        labels.push_back(label);
+     }
+-    return 0;
++    class_count = labels.size();
++    return class_count > 0 ? class_count : -1;
+ }
+ 
+-char *coco_cls_to_name(int cls_id)
++const char *coco_cls_to_name(int cls_id)
+ {
+-
+-    if (cls_id >= OBJ_CLASS_NUM)
+-    {
+-        return "null";
+-    }
+-
+-    if (labels[cls_id])
+-    {
+-        return labels[cls_id];
+-    }
+-
+-    return "null";
++    return cls_id >= 0 && cls_id < class_count ? labels[cls_id].c_str() : "unknown";
+ }
+ 
+ void deinit_post_process()
+ {
+-    for (int i = 0; i < OBJ_CLASS_NUM; i++)
+-    {
+-        if (labels[i] != nullptr)
+-        {
+-            free(labels[i]);
+-            labels[i] = nullptr;
+-        }
+-    }
++    labels.clear();
++    class_count = 0;
+ }
+diff --git a/examples/yolov8/cpp/postprocess.h b/examples/yolov8/cpp/postprocess.h
+index 0e932ca..de7c8ef 100644
+--- a/examples/yolov8/cpp/postprocess.h
++++ b/examples/yolov8/cpp/postprocess.h
+@@ -27,9 +27,9 @@ typedef struct {
+     object_detect_result results[OBJ_NUMB_MAX_SIZE];
+ } object_detect_result_list;
+ 
+-int init_post_process();
++int init_post_process(const char *label_path = "./model/coco_80_labels_list.txt");
+ void deinit_post_process();
+-char *coco_cls_to_name(int cls_id);
++const char *coco_cls_to_name(int cls_id);
+ int post_process(rknn_app_context_t *app_ctx, void *outputs, letterbox_t *letter_box, float conf_threshold, float nms_threshold, object_detect_result_list *od_results);
+ 
+ void deinitPostProcess();

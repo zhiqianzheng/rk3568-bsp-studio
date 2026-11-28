@@ -1,0 +1,13 @@
+[Unit]
+Description=Private speech socket for RK3568 over SSH
+Wants=rk3568-voice.service
+After=rk3568-voice.service
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/python3 %h/workspace/rk3568/bsp-bringup/qt-launcher/voice_link.py %t/rk3568-voice/service.sock
+Restart=always
+RestartSec=4
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,12 @@
+[Unit]
+Description=RK3568 Mandarin voice inference on the development computer
+
+[Service]
+RuntimeDirectory=rk3568-voice
+RuntimeDirectoryMode=0700
+ExecStart=%h/.local/share/rk3568-voice/venv/bin/python %h/workspace/rk3568/bsp-bringup/qt-launcher/voice_accel.py serve %t/rk3568-voice/service.sock %h/workspace/rk3568/bsp-bringup/edge-ai
+Restart=on-failure
+RestartSec=4
+
+[Install]
+WantedBy=default.target

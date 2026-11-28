@@ -1,0 +1,277 @@
+#!/bin/sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+
+[ -e /proc/mounts ] || mount -t proc proc /proc
+[ -d /sys/class ] || mount -t sysfs sysfs /sys
+if [ -x /sbin/bsp-watchdog ] && [ -c /dev/watchdog0 ]; then
+    echo 8 >/proc/sys/kernel/panic
+    echo 1 >/proc/sys/kernel/panic_on_oops
+    [ ! -w /proc/sys/kernel/panic_on_rcu_stall ] || echo 1 >/proc/sys/kernel/panic_on_rcu_stall
+    /sbin/bsp-watchdog </dev/null &
+fi
+ip link set lo up
+if [ -e /sys/class/drm/card0-HDMI-A-1/status ] && [ ! -r /sys/kernel/debug/dri/0/state ]; then
+    mount -t debugfs debugfs /sys/kernel/debug
+fi
+mkdir -p /mnt/qt-sd /mnt/qt-root
+wifi_pid=
+bluetooth_pid=
+ssh_pid=
+
+select_storage() {
+    case " $(cat /proc/cmdline) " in
+        *' rk3568.storage=sd '*) ;;
+        *)
+            if [ -f /rk3568-qt/qt.ext4 ]; then
+                data_root=/rk3568-qt
+                qt_image=/rk3568-qt/qt.ext4
+                remote_link=/rk3568-qt/remote-link.sh
+                echo "Qt storage: eMMC"
+                return
+            fi
+            ;;
+    esac
+
+    attempt=0
+    while [ ! -b /dev/mmcblk1p1 ] && [ "$attempt" -lt 10 ]; do
+        sleep 1
+        attempt=$((attempt + 1))
+    done
+    mount -t vfat /dev/mmcblk1p1 /mnt/qt-sd || return
+    data_root=/mnt/qt-sd
+    qt_image=/mnt/qt-sd/rk3568-qt/qt.ext4
+    remote_link=/mnt/qt-sd/rk3568-qt/remote-link.sh
+    echo "Qt storage: TF card"
+}
+
+show_boot_log() {
+    [ -c /dev/tty1 ] && [ -e /sys/class/graphics/fb0 ] || return 0
+
+    # Serial remains the kernel console. Replay the buffered log on DSI.
+    {
+        printf '\033[2J\033[H'
+        printf 'RK3568 Linux boot log\n\n'
+        dmesg | tail -n 24 | cut -c 1-120
+        printf '\nStarting Qt...\n'
+    } >/dev/tty1
+    echo "Boot log displayed on DSI"
+    sleep 4
+}
+
+mount_qt() {
+    select_storage &&
+    mount -t ext4 -o loop "$qt_image" /mnt/qt-root || return
+    show_wallpaper || show_boot_log
+
+    mount --bind /dev /mnt/qt-root/dev &&
+    mount --bind /proc /mnt/qt-root/proc &&
+    mount --bind /sys /mnt/qt-root/sys || return
+    mkdir -p /dev/pts
+    if ! mountpoint -q /dev/pts; then
+        mount -t devpts -o gid=5,mode=0620 devpts /dev/pts ||
+            echo "Terminal PTY mount unavailable"
+    fi
+    if mountpoint -q /dev/pts; then
+        mount --bind /dev/pts /mnt/qt-root/dev/pts ||
+            echo "Terminal PTY bind unavailable"
+    fi
+    if [ -r /sys/kernel/debug/dri/0/state ]; then
+        mount --bind /sys/kernel/debug /mnt/qt-root/sys/kernel/debug || return
+    fi
+    if [ -d "$data_root/edge-ai" ] && [ -d /mnt/qt-root/opt/edge-ai ]; then
+        mount --bind "$data_root/edge-ai" /mnt/qt-root/opt/edge-ai ||
+            echo "Unable to mount edge AI models."
+    fi
+}
+
+stop_wifi_service() {
+    if [ -n "$wifi_pid" ]; then
+        kill "$wifi_pid" 2>/dev/null
+        wait "$wifi_pid" 2>/dev/null
+    fi
+}
+
+stop_bluetooth_service() {
+    if [ -n "$bluetooth_pid" ]; then
+        kill "$bluetooth_pid" 2>/dev/null
+        wait "$bluetooth_pid" 2>/dev/null
+    fi
+}
+
+start_ssh_service() {
+    [ -x /mnt/qt-root/usr/sbin/sshd ] &&
+    [ -r /mnt/qt-root/etc/ssh/sshd_config.rk3568 ] || return 0
+    mkdir -p /mnt/qt-root/run/sshd || return
+    chroot /mnt/qt-root /usr/sbin/sshd -t -f /etc/ssh/sshd_config.rk3568 || return
+    chroot /mnt/qt-root /usr/sbin/sshd -D -e -f /etc/ssh/sshd_config.rk3568 </dev/null &
+    ssh_pid=$!
+}
+
+stop_ssh_service() {
+    if [ -n "$ssh_pid" ]; then
+        # Close SSH sessions before unmounting the Debian image.
+        children=$(chroot /mnt/qt-root /bin/ps -eo pid=,ppid= | awk -v root="$ssh_pid" '
+            { parent[$1] = $2 }
+            function descendants(pid, child) {
+                for (child in parent)
+                    if (parent[child] == pid && child != pid) {
+                        descendants(child)
+                        print child
+                    }
+            }
+            END { descendants(root) }
+        ')
+        kill "$ssh_pid" 2>/dev/null
+        if [ -n "$children" ]; then
+            kill $children 2>/dev/null
+        fi
+        wait "$ssh_pid" 2>/dev/null
+    fi
+}
+
+init_minipcie_bluetooth() {
+    firmware=$data_root/wifi-test/firmware
+    [ -r "$firmware/rtl_bt/rtl8852bu_fw.bin" ] || return 0
+    printf %s "$firmware" >/sys/module/firmware_class/parameters/path || return
+
+    # btusb 在 TF 挂载前就会尝试下载固件。此时固件已可用，只重探 RTL8852BE。
+    driver=/sys/bus/usb/drivers/btusb
+    for interface in "$driver"/*:1.0; do
+        [ -L "$interface" ] || continue
+        name=${interface##*/}
+        device=/sys/bus/usb/devices/${name%:*}
+        [ "$(cat "$device/idVendor" 2>/dev/null)" = 0bda ] &&
+        [ "$(cat "$device/idProduct" 2>/dev/null)" = b85b ] || continue
+        printf %s "$name" >"$driver/unbind" &&
+        printf %s "$name" >"$driver/bind"
+    done
+}
+
+stop_qt_and_reboot() {
+    kill "$qt_pid" 2>/dev/null
+    wait "$qt_pid" 2>/dev/null
+    kill "$serial_pid" 2>/dev/null
+    stop_ssh_service
+    stop_wifi_service
+    stop_bluetooth_service
+    sync
+    if mountpoint -q /mnt/qt-root/opt/edge-ai; then
+        umount /mnt/qt-root/opt/edge-ai
+    fi
+    if mountpoint -q /mnt/qt-root/sys/kernel/debug; then
+        umount /mnt/qt-root/sys/kernel/debug
+    fi
+    umount /mnt/qt-root/sys &&
+    umount /mnt/qt-root/proc &&
+    { ! mountpoint -q /mnt/qt-root/dev/pts || umount /mnt/qt-root/dev/pts; } &&
+    umount /mnt/qt-root/dev &&
+    umount /mnt/qt-root &&
+    { ! mountpoint -q /mnt/qt-sd || umount /mnt/qt-sd; } &&
+    sync &&
+    mount -o remount,ro / &&
+    reboot -f
+    echo "Serial reboot failed. Starting serial recovery shell."
+    exec /bin/sh
+}
+
+desktop_power() {
+    # Qt 已退出，各应用完成清理。结束仍持有文件系统的用户进程，保留硬件看门狗。
+    trap '' USR1
+    kill "$serial_pid" 2>/dev/null
+    stop_ssh_service
+    stop_wifi_service
+    stop_bluetooth_service
+    for sig in TERM KILL; do
+        for dir in /proc/[0-9]*; do
+            pid=${dir##*/}
+            [ "$pid" != 1 ] && [ -L "$dir/exe" ] || continue
+            read -r comm <"$dir/comm" || continue
+            [ "$comm" = bsp-watchdog ] || kill -"$sig" "$pid" 2>/dev/null
+        done
+        sleep 1
+    done
+    cd /
+    sync
+    for dir in /mnt/qt-root/etc/resolv.conf /mnt/qt-root/opt/edge-ai /mnt/qt-root/sys/kernel/debug \
+               /mnt/qt-root/dev/pts /mnt/qt-root/sys /mnt/qt-root/proc /mnt/qt-root/dev /mnt/qt-root /mnt/qt-sd; do
+        mountpoint -q "$dir" && umount "$dir"
+    done
+    sync
+    mount -o remount,ro /
+    if [ "$1" = 40 ]; then poweroff -f; else reboot -f; fi
+}
+
+read_serial_reboot() {
+    while IFS= read -r command; do
+        if [ "$command" = "rk3568-reboot" ]; then
+            kill -USR1 1
+            return
+        fi
+    done </dev/ttyS2
+}
+
+start_qt() {
+    # Give Debian a real mount-namespace root so Codex can create its user namespace.
+    exec unshare -m --propagation private /bin/sh -c '
+        cd /mnt/qt-root &&
+        pivot_root . . &&
+        umount -l . &&
+        exec /opt/qt-launcher/start.sh
+    '
+}
+
+show_wallpaper() {
+    splash=/mnt/qt-root/opt/qt-launcher/wallpapers/boot.bgra
+    if [ -f "$splash" ] && [ "$(stat -c %s "$splash")" = 2457600 ] &&
+       [ "$(cat /sys/class/graphics/fb0/stride)" = 4096 ] &&
+       [ "$(cat /sys/class/graphics/fb0/bits_per_pixel)" = 32 ] &&
+       [ "$(cat /sys/class/graphics/fb0/virtual_size)" = "1024,600" ]; then
+        cat "$splash" > /dev/fb0 && echo "Qt boot wallpaper displayed"
+        return $?
+    fi
+    return 1
+}
+
+if mount_qt; then
+    start_ssh_service || echo "SSH server configuration failed"
+    init_minipcie_bluetooth
+    if [ -f /mnt/qt-root/opt/qt-launcher/bluetooth-service.sh ]; then
+        chroot /mnt/qt-root /bin/sh /opt/qt-launcher/bluetooth-service.sh </dev/null &
+        bluetooth_pid=$!
+    fi
+    if [ -d /sys/bus/platform/devices/ambient-sensor ] &&
+       [ -f "$data_root/dht11/dht11.ko" ]; then
+        insmod "$data_root/dht11/dht11.ko" poll_capture=1
+    fi
+    if [ -d /sys/bus/i2c/devices/3-0029 ] &&
+       [ -f "$data_root/servo-color-test/tcs3472.ko" ]; then
+        if insmod "$data_root/servo-color-test/tcs3472.ko"; then
+            for sensor in /sys/bus/i2c/devices/3-0029/iio:device*; do
+                [ -d "$sensor" ] || continue
+                printf '%s\n' 0.096000 >"$sensor/in_intensity_integration_time"
+                printf '%s\n' 16 >"$sensor/in_intensity_calibscale"
+            done
+        fi
+    fi
+    if [ -f /mnt/qt-root/etc/wpa_supplicant/board-wifi.conf ] &&
+       [ -f "$data_root/wifi-test/wifi-start.sh" ]; then
+        /bin/sh "$data_root/wifi-test/wifi-start.sh" "$data_root/wifi-test" "$remote_link" </dev/null &
+        wifi_pid=$!
+    fi
+    start_qt </dev/null &
+    qt_pid=$!
+    trap stop_qt_and_reboot USR1
+    read_serial_reboot &
+    serial_pid=$!
+    echo "Serial reboot command ready"
+    wait "$qt_pid"
+    result=$?
+    case "$result" in 40|41) desktop_power "$result" ;; esac
+    trap - USR1
+    kill "$serial_pid" 2>/dev/null
+    stop_ssh_service
+    stop_wifi_service
+    stop_bluetooth_service
+fi
+echo "Qt stopped. Starting serial recovery shell."
+exec /bin/sh

@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+#include "rk3568-company-bringup.dts"
+#include "rk3568-company-mipi-power.dtsi"
+
+#define CAM_INDEX 0
+#define CAM_I2C i2c1
+#define CAM_DPHY csi2_dphy0
+#define CAM_POWER_PIN RK_PB3
+#define CAM_RESET_GPIO &gpio0 RK_PC1
+#define CAM_PWDN_PIN RK_PC0
+#include "rk3568-company-ov8858.dtsi"
