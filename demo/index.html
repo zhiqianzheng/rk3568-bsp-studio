@@ -24,17 +24,20 @@ p {margin:.75em 0}
 <script>
 const video = document.querySelector('video');
 const message = document.querySelector('#message');
-const playlist = 'media/stream.m3u8';
+const playlist = 'video.m3u8';
 function showError(text) { message.textContent = text; message.hidden = false; }
-if (video.canPlayType('application/vnd.apple.mpegurl')) {
+const nativeHls = video.canPlayType('application/vnd.apple.mpegurl');
+if (nativeHls && navigator.vendor === 'Apple Computer, Inc.') {
   video.src = playlist;
 } else if (window.Hls && Hls.isSupported()) {
-  const player = new Hls({maxBufferLength: 18});
+  const player = new Hls({startLevel: 0, maxBufferLength: 18});
   player.attachMedia(video);
   player.on(Hls.Events.MEDIA_ATTACHED, () => player.loadSource(playlist));
   player.on(Hls.Events.ERROR, (_, error) => {
     if (error.fatal) showError('视频加载中断，请检查网络后刷新页面重试。');
   });
+} else if (nativeHls) {
+  video.src = playlist;
 } else {
   showError('当前浏览器无法播放此视频，请使用 Safari、Edge、Firefox 或 Chrome 打开。');
 }
