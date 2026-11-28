@@ -11,7 +11,52 @@ Window {
     color: "#101923"
     title: "RK3568"
     readonly property real keyboardInset: touchKeyboard.item && touchKeyboard.item.active ? touchKeyboard.height : 0
-    readonly property bool remotePrivate: page === 20 || page === 23 || remotePanel.localCodeVisible
+    property bool voiceInBackground: false
+    property bool voiceExpanded: false
+    readonly property bool voiceActive: voiceInBackground || page === 23
+    readonly property bool remotePrivate: page === 20 || page === 23 || voiceExpanded || remotePanel.localCodeVisible
+
+    property var focusBeforeVoice: null
+    onVoiceExpandedChanged: {
+        if (voiceExpanded) {
+            focusBeforeVoice = window.activeFocusItem
+            voiceSheet.forceActiveFocus()
+        } else {
+            if (focusBeforeVoice && focusBeforeVoice.visible && focusBeforeVoice.enabled)
+                focusBeforeVoice.forceActiveFocus()
+            focusBeforeVoice = null
+        }
+    }
+
+    function toggleVoicePanel() {
+        if (remoteDesktop.webPointer) return
+        desktopMenu.mode = ""
+        volumeBox.visible = false
+        musicMenu.visible = false
+        if (page === 23) {
+            voiceInBackground = true
+            voiceExpanded = false
+            goBack()
+        } else {
+            voiceInBackground = true
+            voiceExpanded = !voiceExpanded
+        }
+        Qt.inputMethod.hide()
+    }
+    function endBackgroundVoice() {
+        if (page === 23) openPage(-1)
+        voiceExpanded = false
+        voiceInBackground = false
+        codexVoice.close_session()
+        Qt.inputMethod.hide()
+    }
+    Connections {
+        target: boardAdmin
+        function onChanged() {
+            if (boardAdmin.state.command && window.voiceInBackground && window.page !== 23)
+                window.voiceExpanded = true
+        }
+    }
     onPageChanged: usbPrinter.set_active(page === 22 || page === 28 || page === 31)
     property int page: -1
     property int folder: -1
@@ -94,6 +139,8 @@ Window {
             servoColor.stop_servo()
         if (page === 7 && index !== 7 && servoColor.state.ledOn)
             servoColor.set_led(false)
+        if (index === 23) voiceInBackground = true
+        voiceExpanded = false
         if (index === 18 || index === 24 || index === 27)
             musicPlayer.stop()
         Qt.inputMethod.hide()
@@ -106,6 +153,11 @@ Window {
     }
 
     function goBack() {
+        if (voiceExpanded) {
+            voiceExpanded = false
+            Qt.inputMethod.hide()
+            return
+        }
         if (page === 24 || page === 26)
             openPage(3)
         else if (page >= 0)
@@ -147,17 +199,24 @@ Window {
             id: systemButtons
             anchors { right: musicTray.left; verticalCenter: parent.verticalCenter }
             Repeater {
-                model: ["tasks", "power"]
+                model: ["voice", "tasks", "power"]
                 Rectangle {
                     width: 44; height: 44; radius: 8
-                    color: desktopMenu.mode === modelData ? "#345668" : "transparent"
+                    objectName: modelData === "voice" ? "voiceStatusButton" : ""
+                    Accessible.name: modelData === "voice" ? "Codex 语音" : modelData
+                    color: modelData === "voice" && window.voiceActive ? "#275b57" : desktopMenu.mode === modelData ? "#345668" : "transparent"
                     Canvas {
                         anchors.centerIn: parent; width: 24; height: 24
                         onPaint: {
                             var c = getContext("2d"); c.clearRect(0,0,24,24)
                             c.strokeStyle = "#ecf6fb"; c.lineWidth = 2; c.lineCap = "round"
                             c.beginPath()
-                            if (modelData === "power") {
+                            if (modelData === "voice") {
+                                c.arc(12,6,3,Math.PI,0); c.lineTo(15,11)
+                                c.arc(12,11,3,0,Math.PI); c.closePath(); c.fillStyle="#e1f4ef"; c.fill()
+                                c.beginPath(); c.arc(12,11,7,0,Math.PI)
+                                c.moveTo(12,18); c.lineTo(12,22); c.moveTo(8,22); c.lineTo(16,22)
+                            } else if (modelData === "power") {
                                 c.arc(12,13,8, -1.02, Math.PI+1.02)
                                 c.moveTo(12,2); c.lineTo(12,12)
                             } else {
@@ -169,7 +228,8 @@ Window {
                     }
                     MouseArea { anchors.fill: parent; onClicked: {
                         volumeBox.visible = false; musicMenu.visible = false
-                        desktopMenu.show(modelData)
+                        if (modelData === "voice") window.toggleVoicePanel()
+                        else desktopMenu.show(modelData)
                     } }
                 }
             }
@@ -222,7 +282,7 @@ Window {
             }
             MouseArea { anchors.fill: parent; onClicked: window.openPage(19) }
         }
-        z: 10
+        z: 145
         width: parent.width
         height: 76
         color: "#182532"
@@ -273,7 +333,10 @@ Window {
         currentPage: window.page
         apps: window.apps
         typeface: window.menuFont
-        onClosePage: function(index) { if (window.page === index) window.goBack() }
+        onClosePage: function(index) {
+            if (index === 23) window.endBackgroundVoice()
+            else if (window.page === index) window.goBack()
+        }
     }
 
     Rectangle {
@@ -692,6 +755,7 @@ Window {
         anchors { top: topBar.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
         visible: (window.page >= 11 && window.page <= 17) || window.page === 21 || window.page === 22
         page: window.page
+        voiceActive: window.voiceActive
         typeface: window.menuFont
         fingerprint: fingerprintSensor
         gnss: gnssReceiver
@@ -1060,11 +1124,26 @@ Window {
         typeface: window.menuFont
         anchors { top: topBar.bottom; left: parent.left; right: parent.right; bottom: parent.bottom; bottomMargin: window.keyboardInset }
     }
-    CodexVoicePanel {
-        controller: codexVoice
-        typeface: window.menuFont
-        visible: window.page === 23
+    Rectangle {
+        id: voiceSheet
+        objectName: "globalVoicePanel"
+        visible: window.page === 23 || window.voiceExpanded
+        color: "#101923"; z: 40
         anchors { top: topBar.bottom; left: parent.left; right: parent.right; bottom: parent.bottom; bottomMargin: window.keyboardInset }
+        MouseArea { anchors.fill: parent; onWheel: wheel.accepted = true }
+        Row {
+            id: voiceBar
+            anchors { right: parent.right; top: parent.top; margins: 6 }
+            spacing: 8
+            PanelButton { width: 134; height: 38; label: "后台继续"; onTapped: window.toggleVoicePanel() }
+            PanelButton { width: 134; height: 38; label: "结束对话"; onTapped: window.endBackgroundVoice() }
+        }
+        CodexVoicePanel {
+            controller: codexVoice
+            typeface: window.menuFont
+            sessionActive: window.voiceActive
+            anchors { fill: parent; topMargin: voiceBar.visible ? 48 : 0 }
+        }
     }
 
     Loader {

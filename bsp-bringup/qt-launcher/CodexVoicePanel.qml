@@ -10,8 +10,9 @@ Item {
     readonly property bool idle: chat.phase === "idle"
     readonly property bool recording: chat.phase === "recording"
     readonly property bool speaking: chat.phase === "synthesizing" || chat.phase === "playing"
+    property bool sessionActive: visible
+    onSessionActiveChanged: if (controller) controller.set_active(sessionActive)
     onVisibleChanged: {
-        if (controller) controller.set_active(visible)
         if (!visible) input.focus = false
     }
 

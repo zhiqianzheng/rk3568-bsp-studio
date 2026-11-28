@@ -718,7 +718,9 @@ class CodexVoice(QObject):
             self.stop_audio()
             self.move("idle", "音频操作超时。")
 
+    @pyqtSlot()
     def close_session(self):
+        self.local_command.cancel()
         self.hands.enabled = False
         self.hands.hook.stop()
         self.hands.stop()

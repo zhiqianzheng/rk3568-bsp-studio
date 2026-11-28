@@ -2,6 +2,7 @@ import QtQuick 2.15
 
 Item {
     id: panel
+    property bool voiceActive: false
     property int page
     property string typeface
     property var fingerprint
@@ -14,12 +15,12 @@ Item {
     property var motion
     property var printer
     readonly property bool fingerprintOpen: visible && page === 11
-    readonly property bool gnssOpen: page === 23 || page === 31 || (visible && page === 12)
-    readonly property bool hallOpen: page === 23 || page === 31 || (visible && page === 13)
-    readonly property bool ultrasonicOpen: page === 23 || page === 31 || (visible && page === 14)
+    readonly property bool gnssOpen: voiceActive || page === 31 || (visible && page === 12)
+    readonly property bool hallOpen: voiceActive || page === 31 || (visible && page === 13)
+    readonly property bool ultrasonicOpen: voiceActive || page === 31 || (visible && page === 14)
     readonly property bool nfcOpen: visible && page === 15
     readonly property bool speakerOpen: visible && page === 16
-    readonly property bool motionOpen: page === 23 || page === 31 || (visible && page === 21)
+    readonly property bool motionOpen: voiceActive || page === 31 || (visible && page === 21)
     readonly property bool printerOpen: visible && page === 22
     onFingerprintOpenChanged: { if (!fingerprintOpen) fingerprint.stop() }
     onGnssOpenChanged: gnss.set_active(gnssOpen)
