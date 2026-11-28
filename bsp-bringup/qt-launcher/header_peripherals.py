@@ -496,6 +496,14 @@ class Pn532Protocol:
         self.cancel = cancel
 
     def command(self, instruction, parameters=b"", wake=False):
+        try:
+            return self.exchange(instruction, parameters, wake)
+        except TimeoutError:
+            if instruction not in (0x14, 0x02, 0x32, 0x4A):
+                raise
+            return self.exchange(instruction, parameters, wake)
+
+    def exchange(self, instruction, parameters, wake):
         if self.cancel.is_set():
             raise InterruptedError()
         packet = self.packet(instruction, parameters)
@@ -505,6 +513,7 @@ class Pn532Protocol:
             raise OSError("UART packet not fully sent")
         sample = bytearray()
         deadline = time.monotonic() + 1.2
+        issue = ""
         while not self.cancel.is_set() and time.monotonic() < deadline:
             ready, _, _ = select([self.fd], [], [], 0.1)
             if ready:
@@ -522,19 +531,34 @@ class Pn532Protocol:
                     continue
                 length, check = sample[3:5]
                 if length == 255 or (length + check) & 0xff:
-                    raise ValueError("PN532 返回无效帧")
+                    issue = "帧头或长度校验异常"
+                    del sample[0]
+                    continue
                 end = length + 7
                 if len(sample) < end:
                     break
                 body = sample[5:5 + length]
                 checksum, tail = sample[5 + length:7 + length]
-                if ((sum(body) + checksum) & 0xff or tail != 0
-                        or body[:2] != bytes([0xD5, instruction + 1])):
-                    raise ValueError("PN532 应答校验失败")
+                if (sum(body) + checksum) & 0xff or tail != 0:
+                    issue = "数据校验或帧尾异常"
+                    del sample[0]
+                    continue
+                del sample[:end]
+                if body == b"\x7f":
+                    raise ValueError(f"PN532 拒绝命令 {instruction:02X}")
+                if body[:2] != bytes([0xD5, instruction + 1]):
+                    # 忽略本机发出的命令回显及上一条命令迟到的应答。
+                    issue = ("收到发出命令的回显，请检查 TX/RX" if body[:1] == b"\xd4"
+                             else f"应答类型不匹配（{body[:2].hex()}）")
+                    continue
+                # HSU 在应答结束后显式确认，给模块留出切回接收态的时间。
+                os.write(self.fd, self.ACK)
+                tty.tcdrain(self.fd)
+                self.cancel.wait(0.025)
                 return bytes(body[2:])
         if self.cancel.is_set():
             raise InterruptedError()
-        raise TimeoutError("PN532 未应答，检查模块供电、共地和 TX/RX")
+        raise TimeoutError(f"命令 {instruction:02X}：{issue or 'PN532 未应答，检查供电、共地和 TX/RX'}")
 
 
 class NfcReader(QObject):
@@ -647,7 +671,16 @@ class NfcReader(QObject):
     def scan_cards(self):
         fd = open_uart(self.PORT, tty.B115200)
         try:
+            # UART7 使用中断收包。短 ACK 只有六字节，单字节触发也能及时送达帧尾。
+            trigger = Path("/sys/class/tty") / Path(self.PORT).name / "rx_trig_bytes"
+            if trigger.exists() and trigger.read_text().strip() != "1":
+                trigger.write_text("1\n")
             bus = Pn532Protocol(fd, self.cancel)
+            # 重连时先结束可能遗留的寻卡命令，再从新的应答边界开始。
+            os.write(fd, bus.ACK)
+            tty.tcdrain(fd)
+            self.cancel.wait(0.05)
+            tty.tcflush(fd, tty.TCIFLUSH)
             bus.command(0x14, b"\x01\x14\x00", wake=True)
             info = bus.command(0x02)
             if len(info) != 4 or info[0] != 0x32:
