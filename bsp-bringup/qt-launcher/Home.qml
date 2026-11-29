@@ -95,12 +95,13 @@ PanelWindow {
         { title: "USB 手柄", accent: "#e8b975", page: 29 },
         { title: "SATA 硬盘", accent: "#8ccab8", page: 30 },
         { title: "外设总览", accent: "#65ddbd", page: 31 },
-        { title: "环境值守", accent: "#ffc483", page: 32 }
+        { title: "环境值守", accent: "#ffc483", page: 32 },
+        { title: "应用 OTA 升级", accent: "#79adff", page: 33 }
     ]
     readonly property var folders: [
         { title: "视觉与 AI", summary: "摄像头 · AI 模型", accent: "#54d3b2", apps: [0, 5] },
         { title: "外设与环境", summary: "传感器 · 定位 · 打印", accent: "#f38a92", apps: [32, 4, 7, 8, 11, 12, 13, 14, 15, 16, 17, 21, 22, 29, 30] },
-        { title: "系统工具", summary: "网络 · 蓝牙 · 远程控制", accent: "#79adff", apps: [1, 2, 6, 9, 10, 19, 25] }
+        { title: "系统工具", summary: "网络 · 蓝牙 · 远程控制", accent: "#79adff", apps: [1, 2, 6, 9, 10, 19, 25, 33] }
     ]
     readonly property bool atDesktop: page < 0 && folder < 0
     readonly property string menuFont: menuTypeface.status === FontLoader.Ready ? menuTypeface.name : Qt.application.font.family
@@ -446,6 +447,23 @@ PanelWindow {
         cache: false
     }
     Column {
+        visible: window.page === 33
+        onVisibleChanged: if (visible) otaPanel.refresh()
+        Timer { interval: 1500; running: parent.visible; repeat: true; onTriggered: otaPanel.refresh() }
+        anchors.centerIn: parent
+        width: parent.width - 100
+        spacing: 22
+        Text { text: "Qt 桌面应用版本  " + otaPanel.version; font.pixelSize: 28; color: "white"; font.family: window.menuFont }
+        Text { text: otaPanel.status; width: parent.width; wrapMode: Text.WrapAnywhere; textFormat: Text.PlainText; color: "#a9c5d8"; font.pixelSize: 19; font.family: window.menuFont }
+        Text { text: "安装或恢复后，桌面和正在使用的应用将重新启动。"; color: "#a9c5d8"; font.family: window.menuFont }
+        Row {
+            spacing: 12
+            PanelButton { width: 145; label: "检查更新"; enabled: !otaPanel.busy; onTapped: otaPanel.request("check") }
+            PanelButton { width: 145; visible: otaPanel.available > 0; label: "安装并重启桌面"; enabled: !otaPanel.busy; onTapped: otaPanel.request("install") }
+            PanelButton { width: 145; visible: otaPanel.rollbackAvailable; label: "恢复上一版"; enabled: !otaPanel.busy; onTapped: otaPanel.request("rollback") }
+        }
+    }
+    Column {
         id: wallpaperMenu
         visible: window.page === 25
         anchors.centerIn: parent
@@ -555,6 +573,10 @@ PanelWindow {
                                 ctx.lineTo(68, 27); ctx.lineTo(37, 27); ctx.lineTo(30, 17)
                                 ctx.lineTo(8, 17); ctx.closePath()
                                 ctx.stroke()
+                            } else if (modelData.page === 33) {
+                                ctx.beginPath(); ctx.moveTo(38,8); ctx.lineTo(38,46)
+                                ctx.moveTo(24,32); ctx.lineTo(38,46); ctx.lineTo(52,32)
+                                ctx.moveTo(10,47); ctx.lineTo(10,60); ctx.lineTo(66,60); ctx.lineTo(66,47); ctx.stroke()
                             } else if (modelData.page === 32) {
                                 ctx.strokeRect(14,10,48,57); ctx.beginPath(); ctx.moveTo(21,43)
                                 ctx.lineTo(30,43); ctx.lineTo(36,28); ctx.lineTo(43,50); ctx.lineTo(52,36); ctx.stroke()

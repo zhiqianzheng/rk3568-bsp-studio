@@ -53,4 +53,4 @@ if ! /opt/qt-launcher/mixer/pactl info >/dev/null 2>&1; then
     /bin/sh /opt/qt-launcher/audio-server || echo "Audio server startup failed" >&2
 fi
 /usr/bin/python3 /opt/qt-launcher/watch_log.py </dev/null &
-exec /usr/bin/python3 /opt/qt-launcher/main.py "$@"
+exec /usr/bin/python3 /opt/qt-launcher/ota_boot.py "$@"

@@ -30,6 +30,7 @@ from remote_desktop import RemoteDesktop
 from fc_game import GameView
 from expansion_status import ExpansionStatus
 from lx_view import LxView
+from ota_panel import OtaPanel
 from wallpaper import Wallpapers
 from image_studio import ImageStudio, ImageDictation
 from audio_output import AudioOutput
@@ -300,6 +301,8 @@ def main():
     engine = QQmlApplicationEngine()
     audio_output = AudioOutput(app)
     engine.rootContext().setContextProperty("audioOutput", audio_output)
+    ota = OtaPanel()
+    engine.rootContext().setContextProperty("otaPanel", ota)
     wallpapers = Wallpapers()
     engine.rootContext().setContextProperty("wallpapers", wallpapers)
     settings = ScreenSettings()
@@ -400,6 +403,8 @@ def main():
     mirror_timer.timeout.connect(mirror.update)
     mirror_timer.start(1000)
     app.aboutToQuit.connect(mirror.close)
+    if os.getenv("QT_OTA_READY"):
+        QTimer.singleShot(2500, lambda: Path(os.environ["QT_OTA_READY"]).touch())
     print("Qt launcher ready", flush=True)
     if smoke:
         QTimer.singleShot(4000 if start_camera else 400, app.quit)

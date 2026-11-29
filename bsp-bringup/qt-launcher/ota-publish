@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Publish a signed incremental release to the development PC's OTA directory."""
+import argparse
+import base64
+import fcntl
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+
+from ota_store import MAX_FILE, TARGET, valid_name, write
+
+parser = argparse.ArgumentParser()
+parser.add_argument('base', type=int)
+parser.add_argument('version', type=int)
+parser.add_argument('files', type=Path, nargs='+')
+args = parser.parse_args()
+key = Path.home() / '.config/rk3568-ota/signing.pem'
+root = Path.home() / '.local/share/rk3568-ota/releases'
+root.mkdir(parents=True, exist_ok=True)
+lock = (root.parent / 'publish.lock').open('a')
+fcntl.flock(lock, fcntl.LOCK_EX)
+if (root / 'latest.json').exists():
+    previous = json.loads(base64.b64decode(json.loads((root / 'latest.json').read_bytes())['manifest']))
+    if previous['version'] != args.base:
+        parser.error(f"latest published version is {previous['version']}")
+if not 1 <= args.base < args.version or len(args.files) > 100:
+    parser.error('invalid release range or file count')
+with tempfile.TemporaryDirectory(dir=root.parent) as tmp:
+    stage = Path(tmp)
+    hashes = {}
+    total = 0
+    for file in args.files:
+        if not valid_name(file.name) or file.name in hashes:
+            parser.error(f'unsupported file: {file}')
+        data = file.read_bytes()
+        total += len(data)
+        if len(data) > MAX_FILE or total > 32 * 1024 * 1024:
+            parser.error('release too large')
+        hashes[file.name] = hashlib.sha256(data).hexdigest()
+        (stage / file.name).write_bytes(data)
+    body = json.dumps(dict(target=TARGET, base=args.base, version=args.version, files=hashes)).encode()
+    sig = subprocess.run(['openssl','dgst','-sha256','-sign',str(key)],input=body,stdout=subprocess.PIPE,check=True).stdout
+    dest = root / str(args.version)
+    if dest.exists():
+        parser.error('version already published')
+    stage.rename(dest)
+    envelope = json.dumps({k:base64.b64encode(v).decode() for k,v in [('manifest',body),('signature',sig)]}).encode()
+    write(root / f'from-{args.base}.json', envelope)
+    write(root / 'latest.json', envelope)
+print('Published', args.version)

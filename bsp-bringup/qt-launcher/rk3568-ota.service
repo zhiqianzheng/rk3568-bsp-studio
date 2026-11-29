@@ -1,0 +1,8 @@
+[Unit]
+Description=Signed RK3568 application updates on the board management link
+[Service]
+ExecStart=/usr/bin/python3 -m http.server 8792 --bind 172.27.64.1 --directory %h/.local/share/rk3568-ota/releases
+Restart=on-failure
+RestartSec=10
+[Install]
+WantedBy=default.target

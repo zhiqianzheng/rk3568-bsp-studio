@@ -10,3 +10,5 @@ __pycache__/
 provider.json
 auth.json
 bridge-token
+
+!bsp-bringup/qt-launcher/ota-public.pem
