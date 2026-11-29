@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import signal
 import sys
+import time
 
 from PyQt5.QtCore import QObject, QProcess, QRectF, QSettings, Qt, QTimer, QUrl, pyqtProperty, pyqtSignal, pyqtSlot
 from PyQt5.QtGui import QImage
@@ -12,6 +13,7 @@ from PyQt5.QtQml import QQmlApplicationEngine, qmlRegisterType
 from PyQt5.QtQuick import QQuickPaintedItem
 from PyQt5.QtWidgets import QApplication
 
+from bench_work import Workshop
 from desktop_controls import DesktopControls
 from ai_panel import AiRunner
 from watch_panel import WatchPanel
@@ -25,6 +27,7 @@ from hdmi_mirror import HdmiMirror
 from servo_color import ServoColor
 from wifi_settings import WifiSettings
 from hotspot_settings import HotspotSettings
+from network_time import NetworkTime
 from network_status import NetworkStatus
 from remote_desktop import RemoteDesktop
 from fc_game import GameView
@@ -43,6 +46,12 @@ APP_DIR = Path(__file__).resolve().parent
 FRAME_WIDTH = 640
 FRAME_HEIGHT = 480
 FRAME_SIZE = FRAME_WIDTH * FRAME_HEIGHT * 4
+
+
+class BenchClock(QObject):
+    @pyqtSlot(result=float)
+    def milliseconds(self):
+        return time.monotonic_ns() / 1_000_000
 
 
 class ScreenSettings(QObject):
@@ -301,6 +310,12 @@ def main():
     engine = QQmlApplicationEngine()
     audio_output = AudioOutput(app)
     engine.rootContext().setContextProperty("audioOutput", audio_output)
+    workshop = Workshop()
+    engine.rootContext().setContextProperty("workshop", workshop)
+    bench_clock = BenchClock(app)
+    engine.rootContext().setContextProperty("benchClock", bench_clock)
+    time_sync = NetworkTime(app)
+    engine.rootContext().setContextProperty("networkTime", time_sync)
     ota = OtaPanel()
     engine.rootContext().setContextProperty("otaPanel", ota)
     wallpapers = Wallpapers()
@@ -388,16 +403,16 @@ def main():
     if not engine.rootObjects():
         return 1
     nfc.start()
-    remote_desktop.attach(engine.rootObjects()[0], servo_color.stop_servo)
-    for camera in engine.rootObjects()[0].findChildren(CameraPreview):
-        app.aboutToQuit.connect(camera.shutdown)
-    for lx in engine.rootObjects()[0].findChildren(LxView):
-        if lx.property("application") == "music":
-            codex_voice.board_controls = VoiceControls(wallpapers, servo_color, rgb, audio_output, lx)
-        controls.add_player(24 if lx.property("application") == "music" else 27, lx)
-        app.aboutToQuit.connect(lx.stop)
-    for game in engine.rootObjects()[0].findChildren(GameView):
-        app.aboutToQuit.connect(game.stop)
+    window = engine.rootObjects()[0]
+    remote_desktop.attach(window, servo_color.stop_servo)
+    for name in ("cameraItem", "aiCameraItem"):
+        app.aboutToQuit.connect(window.property(name).shutdown)
+    music_view = window.property("musicItem")
+    codex_voice.board_controls = VoiceControls(wallpapers, servo_color, rgb, audio_output, music_view)
+    for page, player in ((24, music_view), (27, window.property("videoItem"))):
+        controls.add_player(page, player)
+        app.aboutToQuit.connect(player.stop)
+    app.aboutToQuit.connect(window.property("gameItem").stop)
     mirror = HdmiMirror()
     mirror_timer = QTimer(app)
     mirror_timer.timeout.connect(mirror.update)

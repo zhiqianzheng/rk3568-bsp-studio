@@ -4,6 +4,11 @@ import Board 1.0
 
 PanelWindow {
     id: window
+    readonly property QtObject cameraItem: preview
+    readonly property QtObject aiCameraItem: aiPanel.previewItem
+    readonly property QtObject musicItem: lx
+    readonly property QtObject videoItem: video
+    readonly property QtObject gameItem: games.emulatorItem
     inverted: screenSettings.panelInverted
     width: 1024
     height: 600
@@ -96,16 +101,20 @@ PanelWindow {
         { title: "SATA 硬盘", accent: "#8ccab8", page: 30 },
         { title: "外设总览", accent: "#65ddbd", page: 31 },
         { title: "环境值守", accent: "#ffc483", page: 32 },
-        { title: "应用 OTA 升级", accent: "#79adff", page: 33 }
+        { title: "应用 OTA 升级", accent: "#79adff", page: 33 },
+        { title: "安装找平验收", accent: "#75edc3", page: 34 },
+        { title: "电阻选型台", accent: "#ffcf86", page: 35 },
+        { title: "工序节拍台", accent: "#8fc6ee", page: 36 },
+        { title: "日期与时间", accent: "#8fc6ee", page: 37 }
     ]
     readonly property var folders: [
         { title: "视觉与 AI", summary: "摄像头 · AI 模型", accent: "#54d3b2", apps: [0, 5] },
         { title: "外设与环境", summary: "传感器 · 定位 · 打印", accent: "#f38a92", apps: [32, 4, 7, 8, 11, 12, 13, 14, 15, 16, 17, 21, 22, 29, 30] },
-        { title: "系统工具", summary: "网络 · 蓝牙 · 远程控制", accent: "#79adff", apps: [1, 2, 6, 9, 10, 19, 25, 33] }
+        { title: "系统工具", summary: "网络 · 蓝牙 · 远程控制", accent: "#79adff", apps: [1, 2, 6, 9, 10, 19, 25, 33, 37] }
     ]
     readonly property bool atDesktop: page < 0 && folder < 0
     readonly property string menuFont: menuTypeface.status === FontLoader.Ready ? menuTypeface.name : Qt.application.font.family
-    readonly property var desktopEntries: folder < 0 ? folders.concat([apps[3], apps[18], apps[20], apps[23], apps[28], apps[27], apps[31]]) :
+    readonly property var desktopEntries: folder < 0 ? folders.concat([apps[3], apps[18], apps[20], apps[23], apps[28], apps[27], apps[31], apps[34], apps[35], apps[36]]) :
         folders[folder].apps.map(function(pageIndex) { return apps[pageIndex] })
     property string cameraStatus: ""
     FontLoader { id: titleFont; source: "TitleFont.otf" }
@@ -447,6 +456,20 @@ PanelWindow {
         cache: false
     }
     Column {
+        id: timePage
+        visible: window.page === 37
+        anchors.centerIn: parent
+        width: parent.width - 100; spacing: 18
+        Text { text: "北京时间   UTC+08:00"; color: "#92d3c1"; font.pixelSize: 22 }
+        Text { id: localDate; color: "white"; font.pixelSize: 34 }
+        onVisibleChanged: if (visible) localDate.text = networkTime.current()
+        Timer { interval: 500; running: timePage.visible; repeat: true; onTriggered: localDate.text = networkTime.current() }
+        Text { text: networkTime.status; width: parent.width; wrapMode: Text.WrapAnywhere; color: "#bdd1df"; font.pixelSize: 17 }
+        Text { text: "开机自动联网校时。离线启动从硬件时钟读取时间，断电走时需连接 RTC 电池。"; color: "#a9becb"; font.pixelSize: 16 }
+        PanelButton { width: 170; label: "立即联网校时"; enabled: !networkTime.busy; onTapped: networkTime.sync() }
+    }
+
+    Column {
         visible: window.page === 33
         onVisibleChanged: if (visible) otaPanel.refresh()
         Timer { interval: 1500; running: parent.visible; repeat: true; onTriggered: otaPanel.refresh() }
@@ -573,6 +596,16 @@ PanelWindow {
                                 ctx.lineTo(68, 27); ctx.lineTo(37, 27); ctx.lineTo(30, 17)
                                 ctx.lineTo(8, 17); ctx.closePath()
                                 ctx.stroke()
+                            } else if (modelData.page === 34) {
+                                ctx.strokeRect(5,26,66,24); ctx.beginPath(); ctx.arc(38,38,8,0,2*Math.PI); ctx.stroke()
+                            } else if (modelData.page === 35) {
+                                ctx.strokeRect(15,27,46,22); ctx.beginPath()
+                                ctx.moveTo(4,38); ctx.lineTo(15,38); ctx.moveTo(61,38); ctx.lineTo(72,38)
+                                for (var k=25;k<57;k+=10) { ctx.moveTo(k,27); ctx.lineTo(k,49) }
+                                ctx.stroke()
+                            } else if (modelData.page === 36) {
+                                ctx.beginPath(); ctx.arc(38,43,23,0,2*Math.PI); ctx.moveTo(38,43); ctx.lineTo(48,30)
+                                ctx.moveTo(38,20); ctx.lineTo(38,10); ctx.moveTo(29,10); ctx.lineTo(47,10); ctx.stroke()
                             } else if (modelData.page === 33) {
                                 ctx.beginPath(); ctx.moveTo(38,8); ctx.lineTo(38,46)
                                 ctx.moveTo(24,32); ctx.lineTo(38,46); ctx.lineTo(52,32)
@@ -868,6 +901,42 @@ PanelWindow {
         typeface: window.menuFont
     }
 
+    component WorkbenchLoader: Loader {
+        required property int pageNumber
+        visible: window.page === pageNumber
+        anchors { top: topBar.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
+        active: false
+        onVisibleChanged: if (visible) active = true
+        Component.onCompleted: if (visible) active = true
+    }
+
+    WorkbenchLoader {
+        pageNumber: 34
+        sourceComponent: WorkbenchPage {
+            id: alignment
+            kind: "align"; primary: "安装验收"; secondary: "实时水平仪"
+            AlignmentCheck { anchors.fill: parent; visible: alignment.tab === 0 }
+            BenchLevel { anchors.fill: parent; visible: alignment.tab === 1 }
+        }
+    }
+    WorkbenchLoader {
+        pageNumber: 35
+        sourceComponent: WorkbenchPage {
+            id: resistor
+            kind: "divider"; primary: "分压选型"; secondary: "色环读数"
+            DividerDesign { visible: resistor.tab === 0 }
+            ResistorReader { anchors.centerIn: parent; visible: resistor.tab === 1 }
+        }
+    }
+    WorkbenchLoader {
+        pageNumber: 36
+        sourceComponent: WorkbenchPage {
+            id: cycles
+            kind: "cycle"; primary: "批次计件"; secondary: "分段秒表"
+            CycleBatch { anchors.fill: parent; visible: cycles.tab === 0 }
+            ProcessTimer { anchors.fill: parent; visible: cycles.tab === 1 }
+        }
+    }
     HeaderPeripheralPanel {
         anchors { top: topBar.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
         visible: (window.page >= 11 && window.page <= 17) || window.page === 21 || window.page === 22
@@ -1199,7 +1268,7 @@ PanelWindow {
     }
 
     EmbeddedPlayer { id: lx; application: "music"; visible: window.page === 24 }
-    EmbeddedPlayer { application: "bilibili"; visible: window.page === 27 }
+    EmbeddedPlayer { id: video; application: "bilibili"; visible: window.page === 27 }
 
     Rectangle {
         visible: window.page === 24
@@ -1282,12 +1351,14 @@ PanelWindow {
     }
 
     GamePanel {
+        id: games
         visible: window.page === 18
         typeface: window.menuFont
         anchors { top: topBar.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
     }
 
     AiPanel {
+        id: aiPanel
         objectName: "aiPanel"
         visible: window.page === 5
         anchors { top: topBar.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }

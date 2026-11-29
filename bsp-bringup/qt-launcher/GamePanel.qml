@@ -3,6 +3,7 @@ import Board 1.0
 
 Item {
     id: panel
+    readonly property QtObject emulatorItem: emulator
     property string typeface
 
     onVisibleChanged: {

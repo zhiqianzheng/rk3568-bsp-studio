@@ -7,7 +7,7 @@ from threading import Thread
 import time
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
 from PyQt5.QtCore import QObject, QTimer, pyqtProperty, pyqtSignal, pyqtSlot
 
@@ -126,12 +126,10 @@ class Weather(QObject):
         self.locating = False
         self.generation = 0
         self.fetched = 0
-        self.clock_zone = ""
         self.time_display = ""
         try:
             prefs = json.loads(SETTINGS.read_text())
             self.place = prefs.get("place", {})
-            self.clock_zone = prefs.get("clock_zone", "")
         except (OSError, ValueError):
             pass
         self.result.connect(self.receive)
@@ -153,11 +151,7 @@ class Weather(QObject):
         return self.time_display
 
     def update_clock(self):
-        try:
-            zone = ZoneInfo(self.clock_zone) if self.clock_zone else None
-        except (ValueError, ZoneInfoNotFoundError):
-            zone = None
-        now = datetime.now(zone).astimezone() if zone is None else datetime.now(zone)
+        now = datetime.now(ZoneInfo("Asia/Shanghai"))
         label = now.strftime("%H:%M  %Z")
         if label != self.time_display:
             self.time_display = label
@@ -171,7 +165,7 @@ class Weather(QObject):
             return
         try:
             with pending.open("w", encoding="utf-8") as stream:
-                json.dump({"place": self.place, "clock_zone": self.clock_zone}, stream, ensure_ascii=False)
+                json.dump({"place": self.place}, stream, ensure_ascii=False)
             pending.replace(SETTINGS)
         except OSError:
             pass
@@ -247,14 +241,6 @@ class Weather(QObject):
     def refresh(self):
         if self.place:
             self.request("forecast", forecast, dict(self.place), "正在更新天气…")
-
-    @pyqtSlot()
-    def set_clock_zone(self):
-        zone = self.report.get("timezone")
-        if zone:
-            self.clock_zone = zone
-            self.save()
-            self.update_clock()
 
     def request(self, kind, method, arg, status):
         self.generation += 1

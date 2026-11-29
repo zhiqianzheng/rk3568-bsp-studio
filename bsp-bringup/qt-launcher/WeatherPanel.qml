@@ -137,8 +137,8 @@ Item {
                     visible: !!panel.report.timezone
                     anchors { right: parent.right; bottom: parent.bottom; margins: 13 }
                     width: 205
-                    label: "时钟使用这个时区"
-                    onTapped: weatherPanel.set_clock_zone()
+                    label: "北京时间设置"
+                    onTapped: window.openPage(37)
                 }
             }
             Row {

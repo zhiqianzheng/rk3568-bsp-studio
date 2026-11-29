@@ -101,6 +101,7 @@ class Mpu6050:
 
 
 class MotionSensor(QObject):
+    inspectionSample = pyqtSignal("QVariantMap")
     changed = pyqtSignal()
     measured = pyqtSignal(int, object, str)
 
@@ -159,6 +160,7 @@ class MotionSensor(QObject):
     def report(self, generation, reading, message):
         self.pending = False
         if generation == self.generation and self.active:
+            self.inspectionSample.emit(reading)
             self.timer.setInterval(250 if reading else 1200)
             if reading != self.reading or message != self.message:
                 self.reading, self.message = reading, message

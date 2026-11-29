@@ -3,6 +3,7 @@ import Board 1.0
 
 Item {
     id: panel
+    readonly property QtObject previewItem: camera
     property int task: 0
     property int wavIndex: 0
     property bool live: false

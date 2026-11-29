@@ -11,6 +11,7 @@ from pathlib import Path
 from queue import Empty, Queue
 import secrets
 import ssl
+from socketserver import TCPServer
 from struct import pack
 import subprocess
 from threading import BoundedSemaphore, Lock, Thread
@@ -29,7 +30,15 @@ STREAM_DURATION = 25
 LAN_PORT = 8780
 
 
-class RemoteHttpServer(ThreadingHTTPServer):
+class AddressHttpServer(ThreadingHTTPServer):
+    def server_bind(self):
+        # HTTPServer normally calls getfqdn() here. Both board listeners use
+        # numeric addresses and never need a PTR lookup.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
+class RemoteHttpServer(AddressHttpServer):
     daemon_threads = True
 
     def get_request(self):
@@ -141,6 +150,7 @@ class Handler(BaseHTTPRequestHandler):
 class RemoteDesktop(QObject):
     request = pyqtSignal(str, object, object)
     lanChanged = pyqtSignal()
+    lanReady = pyqtSignal(str, str, bool)
 
     def __init__(self, app, network):
         super().__init__(app)
@@ -155,7 +165,9 @@ class RemoteDesktop(QObject):
         self.server = None
         self.network = network
         self.lan_bridge = None
-        self.lan_server = None
+        self.lan_jobs = Queue()
+        self.lan_target = ""
+        self.lanReady.connect(self.apply_lan, Qt.QueuedConnection)
         self.lan_token = secrets.token_urlsafe(32)
         self._lan_url = ""
         self._lan_qr = ""
@@ -225,13 +237,15 @@ class RemoteDesktop(QObject):
             self.start_server()
         if self.lanPassword:
             try:
-                self.lan_bridge = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+                self.lan_bridge = AddressHttpServer(("127.0.0.1", 0), Handler)
             except OSError as error:
                 print(f"Qt LAN loopback: {error}", flush=True)
                 return
             self.lan_bridge.desktop = self
             self.lan_bridge.token = ("Bearer " + self.lan_token).encode()
             self.serve(self.lan_bridge)
+            Thread(target=self.lan_worker, args=(self.lanPassword.encode(), self.lan_bridge.server_port),
+                   daemon=True).start()
             self.network.changed.connect(self.update_lan)
             self.update_lan()
 
@@ -247,26 +261,56 @@ class RemoteDesktop(QObject):
 
     def update_lan(self):
         address = self.network.lan_ip
-        origin = f"http://{address}:{LAN_PORT}" if address else ""
-        url = origin + BASE if origin else ""
-        if url != self._lan_url:
-            self.stop_server(self.lan_server)
-            self.lan_server = None
-            if url:
-                try:
-                    self.lan_server = make_server(
-                        (address, LAN_PORT), origin, self.lanPassword.encode(),
-                        f"http://127.0.0.1:{self.lan_bridge.server_port}/", self.lan_token,
-                    )
-                except OSError as error:
-                    print(f"Qt LAN remote access: {error}", flush=True)
-                    url = ""
-                else:
-                    self.serve(self.lan_server)
-            self._lan_url = url
-            self._lan_qr = self.make_qr(url)
-        self._lan_network = self.network.lan_network if url else ""
+        if address != self.lan_target:
+            self.lan_target = address
+            self._lan_url = self._lan_qr = ""
+            self.lan_jobs.put(address)
+        self._lan_network = self.network.lan_network if self._lan_url else ""
         self.lanChanged.emit()
+
+    def lan_worker(self, password, bridge_port):
+        server = None
+        while True:
+            address = self.lan_jobs.get()
+            self.stop_server(server)
+            server = None
+            # DHCP/AP changes can arrive while a listener is being prepared.
+            while address is not None:
+                try:
+                    address = self.lan_jobs.get_nowait()
+                except Empty:
+                    break
+            if address is None:
+                return
+            if not address:
+                continue
+            origin = f"http://{address}:{LAN_PORT}"
+            try:
+                server = make_server((address, LAN_PORT), origin, password,
+                                     f"http://127.0.0.1:{bridge_port}/", self.lan_token)
+            except OSError as error:
+                print(f"Qt LAN remote access: {error}", flush=True)
+                self.lanReady.emit(address, "", False)
+                continue
+            self.serve(server)
+            self.lanReady.emit(address, self.make_qr(origin + BASE), True)
+
+    def apply_lan(self, address, qr, ready):
+        if address != self.lan_target:
+            return
+        if not ready:
+            self.lan_target = ""
+            if self.lan_bridge:
+                QTimer.singleShot(2000, self.retry_lan)
+            return
+        self._lan_url = f"http://{address}:{LAN_PORT}" + BASE
+        self._lan_qr = qr
+        self._lan_network = self.network.lan_network
+        self.lanChanged.emit()
+
+    def retry_lan(self):
+        if self.lan_bridge:
+            self.update_lan()
 
     def start_server(self):
         token = self.read_setting("bridge-token")
@@ -399,6 +443,8 @@ class RemoteDesktop(QObject):
         self.start_retry.stop()
         self.pointer_timeout.stop()
         self.cancel_pointer()
-        self.stop_server(self.lan_server)
+        self.lan_target = ""
+        self.lan_jobs.put(None)
         self.stop_server(self.lan_bridge)
+        self.lan_bridge = None
         self.stop_server(self.server)

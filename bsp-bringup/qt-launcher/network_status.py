@@ -2,8 +2,9 @@
 
 from pathlib import Path
 import subprocess
+from threading import Thread
 
-from PyQt5.QtCore import QObject, QTimer, pyqtProperty, pyqtSignal
+from PyQt5.QtCore import QObject, QTimer, Qt, pyqtProperty, pyqtSignal, pyqtSlot
 
 from board_info import read
 from hotspot import ADDRESS, INTERFACE, RUNTIME, SSID
@@ -15,12 +16,15 @@ BUSYBOX = Path(__file__).with_name("bin") / "busybox"
 
 class NetworkStatus(QObject):
     changed = pyqtSignal()
+    sampled = pyqtSignal(object)
 
     def __init__(self, parent):
         super().__init__(parent)
         self._lines = ["网络未连接"]
         self.lan_ip = ""
         self.lan_network = ""
+        self.pending = False
+        self.sampled.connect(self.apply, Qt.QueuedConnection)
         self.timer = QTimer(self, interval=2000)
         self.timer.timeout.connect(self.refresh)
         self.refresh()
@@ -31,6 +35,20 @@ class NetworkStatus(QObject):
         return self._lines
 
     def refresh(self):
+        if self.pending:
+            return
+        self.pending = True
+        Thread(target=self.poll, daemon=True).start()
+
+    def poll(self):
+        try:
+            result = self.snapshot()
+        except (OSError, ValueError):
+            result = None
+        self.sampled.emit(result)
+
+    @staticmethod
+    def snapshot():
         try:
             addresses = subprocess.check_output(
                 [str(BUSYBOX), "ip", "-o", "-f", "inet", "addr", "show", "scope", "global"],
@@ -86,6 +104,14 @@ class NetworkStatus(QObject):
         else:
             selected = candidates.get(default) or next(iter(candidates.values()), ("", ""))
         lines = lines or ["网络未连接"]
+        return lines, selected
+
+    @pyqtSlot(object)
+    def apply(self, snapshot):
+        self.pending = False
+        if snapshot is None:
+            return
+        lines, selected = snapshot
         if (lines, *selected) != (self._lines, self.lan_ip, self.lan_network):
             self._lines = lines
             self.lan_ip, self.lan_network = selected

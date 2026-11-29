@@ -20,7 +20,7 @@ Item {
     readonly property bool ultrasonicOpen: voiceActive || page === 31 || (visible && page === 14)
     readonly property bool nfcOpen: visible && page === 15
     readonly property bool speakerOpen: visible && page === 16
-    readonly property bool motionOpen: voiceActive || page === 31 || (visible && page === 21)
+    readonly property bool motionOpen: voiceActive || page === 34 || page === 31 || (visible && page === 21)
     readonly property bool printerOpen: visible && page === 22
     onFingerprintOpenChanged: { if (!fingerprintOpen) fingerprint.stop() }
     onGnssOpenChanged: gnss.set_active(gnssOpen)
