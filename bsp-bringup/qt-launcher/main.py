@@ -6,7 +6,7 @@ from pathlib import Path
 import signal
 import sys
 
-from PyQt5.QtCore import QObject, QProcess, QRectF, Qt, QTimer, QUrl, pyqtProperty, pyqtSignal, pyqtSlot
+from PyQt5.QtCore import QObject, QProcess, QRectF, QSettings, Qt, QTimer, QUrl, pyqtProperty, pyqtSignal, pyqtSlot
 from PyQt5.QtGui import QImage
 from PyQt5.QtQml import QQmlApplicationEngine, qmlRegisterType
 from PyQt5.QtQuick import QQuickPaintedItem
@@ -46,12 +46,26 @@ FRAME_SIZE = FRAME_WIDTH * FRAME_HEIGHT * 4
 
 class ScreenSettings(QObject):
     brightnessChanged = pyqtSignal()
+    orientationChanged = pyqtSignal()
 
     def __init__(self):
         super().__init__()
         self.device = next(iter(sorted(Path("/sys/class/backlight").glob("*"))), None)
+        self.preferences = QSettings("rk3568", "panel-display")
+        self.inverted = self.preferences.value("inverted", False, type=bool)
         self.level = self.read_level("brightness")
         self.maximum = self.read_level("max_brightness")
+
+    @pyqtProperty(bool, notify=orientationChanged)
+    def panelInverted(self):
+        return self.inverted
+
+    @pyqtSlot()
+    def flipPanel(self):
+        self.inverted = not self.inverted
+        self.preferences.setValue("inverted", self.inverted)
+        self.preferences.sync()
+        self.orientationChanged.emit()
 
     def read_level(self, attribute):
         if self.device:

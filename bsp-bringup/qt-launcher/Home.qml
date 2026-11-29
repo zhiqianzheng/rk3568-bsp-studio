@@ -2,8 +2,9 @@ import QtQuick 2.15
 import QtQuick.Window 2.15
 import Board 1.0
 
-Window {
+PanelWindow {
     id: window
+    inverted: screenSettings.panelInverted
     width: 1024
     height: 600
     visible: true
@@ -492,8 +493,19 @@ Window {
     }
 
     PanelButton {
-        z: 2
+        id: rotatePanel
+        objectName: "rotatePanel"
+        visible: window.atDesktop
+        z: 3
         anchors { left: parent.left; bottom: parent.bottom; margins: 12 }
+        width: 146; height: 44
+        label: window.inverted ? "恢复原方向" : "旋转 180°"
+        onTapped: screenSettings.flipPanel()
+    }
+
+    PanelButton {
+        z: 2
+        anchors { left: rotatePanel.right; bottom: parent.bottom; margins: 12 }
         visible: window.atDesktop && (environmentWatch.state.active > 0 || environmentWatch.state.status === "记录器未更新" || environmentWatch.state.status === "记录库暂不可用")
         width: 226; height: 44
         label: environmentWatch.state.active ? "环境值守 · " + environmentWatch.state.active + " 项异常" : "环境值守 · 请检查采集"

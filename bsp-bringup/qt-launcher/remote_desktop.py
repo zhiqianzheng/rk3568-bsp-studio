@@ -296,6 +296,8 @@ class RemoteDesktop(QObject):
                     payload = self.private_frame()
                 else:
                     payload = self.window.grabWindow()
+                    if self.window.property("inverted"):
+                        payload = payload.mirrored(True, True)
                 code = 503 if payload.isNull() else 200
             else:
                 code, payload = self.pointer(*value), b""
@@ -346,6 +348,9 @@ class RemoteDesktop(QObject):
         if self.window.property("remotePrivate"):
             self.cancel_pointer()
             return 403
+        # Browser frames are upright regardless of how the panel is mounted.
+        if self.window.property("inverted"):
+            x, y = 1 - x, 1 - y
         point = QPointF(x * (self.window.width() - 1), y * (self.window.height() - 1))
         if event == "wheel":
             if self.owner:
