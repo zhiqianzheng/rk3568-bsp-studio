@@ -8,6 +8,12 @@ for module in ch341 xpad; do
     fi
 done
 
+# Existing eMMC kernels need the printer-class module; rebuilt kernels include it.
+if [ ! -d /sys/bus/usb/drivers/usblp ]; then
+    /opt/qt-launcher/bin/busybox insmod /opt/qt-launcher/usb-drivers/usblp.ko ||
+        echo "USB printer class driver failed to load"
+fi
+
 driver=/opt/qt-launcher/drivers/srf04.ko
 if [ -r "$driver" ] && [ ! -d /sys/module/srf04 ]; then
     /opt/qt-launcher/bin/busybox insmod "$driver" || echo "Ultrasonic IIO driver failed to load"

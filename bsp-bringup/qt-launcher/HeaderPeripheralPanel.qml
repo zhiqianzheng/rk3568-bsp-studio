@@ -52,7 +52,7 @@ Item {
 
     Rectangle {
         anchors { top: parent.top; left: parent.left; right: parent.right; margins: 24 }
-        height: panel.nfcOpen ? parent.height - 48 : 360
+        height: panel.nfcOpen || panel.printerOpen ? parent.height - 48 : 360
         color: "#182733"
         radius: 12
 
@@ -276,17 +276,17 @@ Item {
             visible: panel.printerOpen
             anchors { fill: parent; margins: 20 }
             spacing: 13
-            Label { text: "DP-628  ·  USB  ·  58 mm 热敏小票"; font.pixelSize: 23 }
+            Label { text: "DP-628  ·  TTL / USB  ·  58 mm 热敏小票"; font.pixelSize: 23 }
             Label {
                 objectName: "printerStatus"
                 width: parent.width
-                elide: Text.ElideRight
+                wrapMode: Text.WrapAnywhere
                 text: panel.printer.state.message
             }
             ListView {
                 width: parent.width
                 height: Math.min(count, 3) * 39
-                visible: count > 0
+                visible: count > 0 && !panel.printer.state.loopback
                 clip: true
                 spacing: 4
                 model: panel.printer.state.labels
@@ -303,10 +303,11 @@ Item {
                 }
             }
             Label {
-                visible: panel.printer.state.serial
-                text: "USB 串口模式，波特率按打印机配置选择。"
+                visible: panel.printer.state.serial && !panel.printer.state.loopback
+                text: panel.printer.state.board ? "TTL UART9：J14-21 → RX，J14-24 ← TX，共地。" : "USB 串口模式，波特率按打印机配置选择。"
             }
             Row {
+                visible: !panel.printer.state.loopback
                 spacing: 12
                 Button {
                     objectName: "printerDetect"
@@ -334,6 +335,45 @@ Item {
                     width: 162
                     enabled: !panel.printer.state.busy && panel.printer.state.selected >= 0
                     onTapped: panel.printer.print_test()
+                }
+            }
+            Label {
+                width: parent.width
+                visible: panel.printer.state.loopback
+                wrapMode: Text.WordWrap
+                text: "先断开打印机电源，拔下打印机端的 TTL 插头，仅短接线束远端的 TX 与 RX。VH 和 GND 留空。完成后移除短接线再接回打印机。"
+            }
+            Row {
+                visible: panel.printer.state.uart9
+                spacing: 12
+                Button {
+                    objectName: "printerLoopback"
+                    visible: !panel.printer.state.loopback
+                    enabled: !panel.printer.state.busy
+                    label: "线路自检"
+                    onTapped: panel.printer.prepare_loopback(true)
+                }
+                Button {
+                    objectName: "printerOneLine"
+                    visible: !panel.printer.state.loopback
+                    enabled: !panel.printer.state.busy
+                    width: 170
+                    label: "TTL 试打一行"
+                    onTapped: panel.printer.print_one_line()
+                }
+                Button {
+                    objectName: "printerConfirmLoop"
+                    visible: panel.printer.state.loopback
+                    enabled: !panel.printer.state.busy
+                    width: 240
+                    label: "已拔插头并短接，开始"
+                    onTapped: panel.printer.run_loopback()
+                }
+                Button {
+                    visible: panel.printer.state.loopback
+                    enabled: !panel.printer.state.busy
+                    label: "结束自检"
+                    onTapped: panel.printer.prepare_loopback(false)
                 }
             }
         }

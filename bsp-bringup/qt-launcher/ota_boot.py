@@ -25,32 +25,42 @@ def run():
         if trial:
             env['QT_OTA_READY'] = str(ready)
         child = subprocess.Popen([sys.executable, str(store.APP / 'main.py'), *sys.argv[1:]], env=env)
-        # qt-init sends TERM before a serial-requested reboot; let the Qt child clean up.
+        # Handle TERM outside Popen.wait(): a nested wait on the same child can deadlock.
+        stopping = False
+
         def shutdown(*_):
-            if child.poll() is None:
-                child.terminate()
-                try:
-                    child.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    child.kill()
-                    child.wait()
-            raise SystemExit(0)
+            nonlocal stopping
+            stopping = True
 
         signal.signal(signal.SIGTERM, shutdown)
         if trial:
             deadline = time.monotonic() + 60
-            while child.poll() is None and not ready.exists() and time.monotonic() < deadline:
+            while not stopping and child.poll() is None and not ready.exists() and time.monotonic() < deadline:
                 time.sleep(.2)
-            if child.poll() is not None or not ready.exists():
-                if child.poll() is None:
-                    child.kill()
-                child.wait()
-                store.restore()
+            if not stopping:
+                if child.poll() is not None or not ready.exists():
+                    if child.poll() is None:
+                        child.kill()
+                        child.wait()
+                    store.restore()
+                    continue
+                version = int((store.STATE / 'trial').read_text())
+                store.record(store.STATE / 'status', {'version': version, 'message': '新版桌面已启动'})
+                store.finish()
+        while not stopping:
+            try:
+                result = child.wait(timeout=.5)
+                break
+            except subprocess.TimeoutExpired:
                 continue
-            version = int((store.STATE / 'trial').read_text())
-            store.record(store.STATE / 'status', {'version': version, 'message': '新版桌面已启动'})
-            store.finish()
-        result = child.wait()
+        if stopping:
+            child.terminate()
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+            return 0
         if result != 42:
             return result
 

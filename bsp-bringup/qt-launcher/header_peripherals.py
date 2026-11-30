@@ -16,9 +16,20 @@ import time
 from PyQt5.QtCore import QObject, QSettings, Qt, QSocketNotifier, QTimer, pyqtProperty, pyqtSignal, pyqtSlot
 
 
-def open_uart(path, baud):
+def open_uart(path, baud, *, lock=False):
     fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK | os.O_CLOEXEC)
     try:
+        if lock:
+            # A probe and a print job must not change tty settings or flush each other.
+            deadline = time.monotonic() + 1.5
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise
+                    time.sleep(.025)
         attrs = tty.tcgetattr(fd)
         attrs[:4] = [0, 0, tty.CLOCAL | tty.CREAD | tty.CS8, 0]
         attrs[4:6] = [baud, baud]

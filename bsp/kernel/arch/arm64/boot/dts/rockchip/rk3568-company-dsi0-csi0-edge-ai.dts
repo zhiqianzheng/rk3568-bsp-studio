@@ -86,6 +86,13 @@
 	status = "okay";
 };
 
+/* DP-628 TTL: J14 pin 21 is UART9 TX, pin 24 is UART9 RX. */
+&uart9 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart9m1_xfer>;
+	status = "okay";
+};
+
 /* J14 第 19 脚输出单线灯带数据，只复用 SPI3 MOSI。 */
 &spi3 {
 	pinctrl-names = "default";
