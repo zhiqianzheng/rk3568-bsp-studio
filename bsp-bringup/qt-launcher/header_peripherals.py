@@ -346,12 +346,16 @@ class HallSensor(QObject):
     LINE_EVENT = 0xC030B404
     LINE_VALUE = 0xC040B408
     EVENT = struct.Struct("=QI4x")
+    # The former minimum period was 500 µs. Qualify both halves of a pulse.
+    MIN_LEVEL_NS = 250_000
 
     def __init__(self):
         super().__init__()
         self.fd = None
         self.notifier = None
         self.level = -1
+        self.edge_at = 0
+        self.pending_fall = None
         self.count = 0
         self.period = 0
         self.last = 0
@@ -371,6 +375,7 @@ class HallSensor(QObject):
     def set_active(self, active):
         if not active:
             self.close()
+            self.changed.emit()
             return
         if self.fd is not None:
             return
@@ -382,39 +387,71 @@ class HallSensor(QObject):
                     fcntl.ioctl(chip, self.CHIP_INFO, info)
                     if b"gpio3" not in (bytes(info[:32]).rstrip(b"\0"), bytes(info[32:64]).rstrip(b"\0")):
                         continue
-                    # GPIO3_B0 is line 8. Request input, bias pull-up and both edges.
+                    # J14 pin 7 is gpio3 line 8. The board pinctrl also sets its pull-up.
                     request = bytearray(struct.pack("=III32si", 8, 1 | (1 << 5), 3, b"rk3568-hall", -1))
                     fcntl.ioctl(chip, self.LINE_EVENT, request)
                     self.fd = struct.unpack_from("=i", request, 44)[0]
                     break
             if self.fd is None:
                 raise OSError("找不到 GPIO3")
-            data = bytearray(64)
-            fcntl.ioctl(self.fd, self.LINE_VALUE, data)
-            self.level = data[0]
+            self.sample_baseline()
             self.notifier = QSocketNotifier(self.fd, QSocketNotifier.Read, self)
             self.notifier.activated.connect(self.read_events)
             self.timer.start()
-            self.message = "等待磁铁经过" if self.level else "当前 D0 为低电平"
         except OSError as error:
             self.close()
             self.message = f"GPIO 未就绪（{error}）"
         self.changed.emit()
 
-    def read_events(self, _fd):
-        data = os.read(self.fd, self.EVENT.size * 16)
+    def sample_baseline(self):
+        data = bytearray(64)
+        self.edge_at = time.monotonic_ns()
+        fcntl.ioctl(self.fd, self.LINE_VALUE, data)
+        self.level = data[0]
+        self.pending_fall = None
+        self.message = "等待磁铁经过" if self.level else "D0 已拉低，等待释放"
+
+    def read_events(self, fd):
+        if fd != self.fd:
+            return
+        try:
+            data = os.read(fd, self.EVENT.size * 16)
+        except OSError as error:
+            self.close()
+            self.message = f"GPIO 读取失败（{error}）"
+            self.changed.emit()
+            return
         for stamp, edge in self.EVENT.iter_unpack(data):
+            if stamp <= self.edge_at:
+                continue
+            width = stamp - self.edge_at
+            if edge == 2:
+                self.pending_fall = stamp if self.level == 1 and width >= self.MIN_LEVEL_NS else None
+                self.message = "D0 已拉低，等待释放"
+            elif edge == 1:
+                if self.pending_fall is not None and width >= self.MIN_LEVEL_NS:
+                    self.period = self.pending_fall - self.last if self.last else 0
+                    self.last = self.pending_fall
+                    self.count += 1
+                    self.message = "已记录完整脉冲"
+                elif self.level == 0:
+                    self.message = "等待磁铁经过"
+                self.pending_fall = None
+            else:
+                continue
             self.level = 1 if edge == 1 else 0
-            if edge == 2 and stamp - self.last >= 500_000:
-                self.period = stamp - self.last if self.last else 0
-                self.last = stamp
-                self.count += 1
-        self.message = "已检测到 GPIO 边沿"
-        self.changed.emit()
+            self.edge_at = stamp
+        # The 250 ms display timer publishes state even during bursts of IRQs.
 
     @pyqtSlot()
     def reset(self):
         self.count = self.last = self.period = 0
+        if self.fd is not None:
+            try:
+                self.sample_baseline()
+            except OSError as error:
+                self.close()
+                self.message = f"GPIO 读取失败（{error}）"
         self.changed.emit()
 
     @pyqtSlot(int)
@@ -432,6 +469,8 @@ class HallSensor(QObject):
             os.close(self.fd)
             self.fd = None
         self.level = -1
+        self.pending_fall = None
+        self.last = self.period = 0
 
 
 class UltrasonicSensor(QObject):

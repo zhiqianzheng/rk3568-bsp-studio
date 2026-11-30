@@ -19,6 +19,16 @@
 };
 
 &pinctrl {
+	pinctrl-names = "default";
+	pinctrl-0 = <&hall_d0>;
+
+	hall-sensor {
+		hall_d0: hall-d0 {
+			/* J14 pin 7: the 3144E pulls D0 low in a magnetic field. */
+			rockchip,pins = <3 RK_PB0 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+	};
+
 	ambient-sensor {
 		dht11_data: dht11-data {
 			rockchip,pins = <3 RK_PA7 RK_FUNC_GPIO &pcfg_pull_up>;
