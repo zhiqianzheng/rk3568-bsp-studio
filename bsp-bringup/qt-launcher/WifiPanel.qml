@@ -34,6 +34,7 @@ Item {
     component Button: Rectangle {
         id: button
         property string text
+        property string remoteLabel: text
         signal tapped
         width: 104
         height: 42
@@ -280,6 +281,8 @@ Item {
 
     Rectangle {
         id: keyboard
+        readonly property bool remoteModal: true
+        function remoteBack() { visible = false }
         anchors { fill: parent; margins: 24 }
         visible: false
         onVisibleChanged: {
@@ -308,6 +311,7 @@ Item {
                 border.color: "#3b5b74"
                 TextInput {
                     id: password
+                    property string remoteLabel: "Wi-Fi 密码"
                     objectName: "wifiPassword"
                     anchors { fill: parent; leftMargin: 12; rightMargin: 12 }
                     verticalAlignment: TextInput.AlignVCenter

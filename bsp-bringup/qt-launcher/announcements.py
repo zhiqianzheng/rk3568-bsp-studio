@@ -1,6 +1,7 @@
-"""Local Mandarin announcements for NFC, sensors and system status."""
+"""Local Mandarin announcements for recognition, desktop navigation and board status."""
 from collections import deque, OrderedDict
 import hashlib
+import json
 import re
 from pathlib import Path
 import os
@@ -9,11 +10,13 @@ import shutil
 import tempfile
 import time
 import sys
+import zipfile
 
 from PyQt5.QtCore import QObject, QProcess, QTimer, pyqtProperty, pyqtSignal, pyqtSlot
 
 from board_info import read
 import sensor_speech
+import speech_onset
 
 
 def cpu_ticks():
@@ -22,8 +25,11 @@ def cpu_ticks():
 
 
 FEEDBACK_AUDIO = Path(__file__).with_name("recognition-audio")
-RECORDED = {"已读卡。": "card.wav", "指纹识别成功。": "fingerprint.wav",
-            "读到一张新卡。请到签到簿登记姓名。": "unknown.wav"}
+READ_CARD = "已经读到卡片。"
+NEW_CARD = "发现一张新卡，请到签到簿登记姓名。"
+RECORDED = {READ_CARD: "card.wav", "指纹识别成功。": "fingerprint.wav", NEW_CARD: "unknown.wav"}
+IR_ACTIONS = {"OK": "确认", "#": "退出"}
+NAVIGATION_SPEECH = ("infrared", "focus")
 
 
 class Announcements(QObject):
@@ -43,10 +49,17 @@ class Announcements(QObject):
         self.queue = deque()
         self.temp = tempfile.TemporaryDirectory(prefix="board-announcer-")
         self.wave = str(Path(self.temp.name) / "speech.wav")
+        self.use_onset = speech_onset.LEXICON.is_file()
         self.synthesizing = None
         self.ready = OrderedDict()
+        self.control_bank = None
+        try:
+            self.control_bank = zipfile.ZipFile(Path(__file__).with_name("control-voice.zip"))
+        except (OSError, zipfile.BadZipFile):
+            pass
         self.tts = QProcess(self)
         self.player = QProcess(self)
+        self.play_serial = 0
         self.tts.readyReadStandardOutput.connect(self.on_wave)
         self.tts.readyReadStandardError.connect(self.tts.readAllStandardError)
         self.player.readyReadStandardError.connect(self.player.readAllStandardError)
@@ -78,10 +91,12 @@ class Announcements(QObject):
         self.changed.emit()
 
     def submit(self, kind, phrases):
-        # 刷卡消息在当前短句结束后优先播放，同类概况只保留最新一份。
         jobs = [(kind, phrase) for phrase in phrases if phrase]
-        if kind == "card":
-            pos = next((i for i, (key, _) in enumerate(self.queue) if key != "card"), len(self.queue))
+        if not jobs:
+            return
+        if kind == "card" or kind in NAVIGATION_SPEECH:
+            ahead = ("card",) if kind == "card" else ("card", *NAVIGATION_SPEECH)
+            pos = next((i for i, (key, _) in enumerate(self.queue) if key not in ahead), len(self.queue))
             for item in reversed(jobs):
                 self.queue.insert(pos, item)
         else:
@@ -90,27 +105,44 @@ class Announcements(QObject):
         self.next_phrase()
 
     def card_file(self, job):
-        return Path(__file__).with_name(".recognition-cache") / (hashlib.sha256(job[1].encode()).hexdigest() + ".wav")
+        phrase = ("pinyin-onset-v1\0" if self.use_onset else "") + job[1]
+        return Path(__file__).with_name(".recognition-cache") / (hashlib.sha256(phrase.encode()).hexdigest() + ".wav")
 
     def recorded(self, job):
         if job[0] == "card":
             path = FEEDBACK_AUDIO / RECORDED[job[1]] if job[1] in RECORDED else self.card_file(job)
-            if path.is_file():
-                return str(path)
-        return None
+        elif job[0] == "infrared":
+            path = FEEDBACK_AUDIO / f"ir-{job[1]}.wav"
+        elif job[0] == "focus":
+            title = job[1]
+            if Path(title).name == title and len(title.encode()) < 200:
+                path = FEEDBACK_AUDIO / f"focus-{title}.wav"
+                if path.is_file():
+                    return str(path)
+            if self.control_bank is None or title not in self.control_bank.NameToInfo:
+                return None
+            path = Path(self.temp.name) / (hashlib.sha256(title.encode()).hexdigest() + ".wav")
+            if not path.exists():
+                path.write_bytes(self.control_bank.read(title))
+        else:
+            return None
+        return str(path) if path.is_file() else None
 
     def prepare(self):
         if self.synthesizing is not None:
             return
         for kind, phrase in self.queue:
-            if (kind, phrase) in self.ready or self.recorded((kind, phrase)):
+            if kind == "focus" or (kind, phrase) in self.ready or self.recorded((kind, phrase)):
                 continue
             if kind == "sensors" and sensor_speech.available(phrase):
                 continue
             self.synthesizing = (kind, phrase)
             text = sensor_speech.spoken(phrase) if kind == "sensors" else phrase
+            if self.use_onset:
+                text = speech_onset.mark_sentences(text)
             if self.tts.state() == QProcess.NotRunning:
-                self.tts.start("/opt/edge-ai/mandarin-tts/bin/mandarin-tts", [self.wave])
+                args = [self.wave, str(speech_onset.LEXICON)] if self.use_onset else [self.wave]
+                self.tts.start("/opt/edge-ai/mandarin-tts/bin/mandarin-tts", args)
             self.tts.write(text.replace("\0", "").encode() + b"\0")
             break
 
@@ -119,7 +151,7 @@ class Announcements(QObject):
         if self.stage == "playback" or not self.queue:
             return
         job = self.queue[0]
-        if job not in self.ready and not self.recorded(job) and (job[0] != "sensors" or not sensor_speech.available(job[1])):
+        if job[0] != "focus" and job not in self.ready and not self.recorded(job) and (job[0] != "sensors" or not sensor_speech.available(job[1])):
             # 动态数值正在合成，先播独立的设备状态，避免空等。
             job = next((item for item in self.queue if job[0] == "sensors" and item[0] == "sensors"
                         and item[1].startswith(("灯带", "摄像头", "已发现打印", "未发现打印"))
@@ -137,6 +169,8 @@ class Announcements(QObject):
             self.ready.move_to_end(job)
         elif self.recorded(job):
             path = self.recorded(job)
+        elif job[0] == "focus":
+            path = None
         else:
             path = str(Path(self.temp.name) / "sensor.wav")
             sensor_speech.render(phrase, path)
@@ -182,24 +216,27 @@ class Announcements(QObject):
         self.stage = "playback"
         if self.player.state() == QProcess.NotRunning:
             self.player.start(sys.executable, [str(Path(__file__).with_name("announcement_player.py"))])
-        self.player.write(path.encode() + b"\n")
+        text = None if path else self.current_phrase
+        self.player_command(path or str(Path(self.temp.name) / "focus.wav"), text)
         self.deadline.start()
+
+    def player_command(self, path, text=None):
+        self.play_serial += 1
+        self.player.write(json.dumps([self.play_serial, path, text]).encode() + b"\n")
 
     def player_exited(self, *_):
         if self.stage == "playback":
             self.fail("音频输出失败")
 
     def on_played(self):
-        if not self.player.canReadLine():
-            return
-        done = bytes(self.player.readLine()).strip()
-        if self.stage != "playback" or done != b"done":
-            return
-        self.deadline.stop()
-        self.stage = ""
-        if not self.queue:
-            self.show("播报完成")
-        self.next_phrase()
+        while self.player.canReadLine():
+            done = bytes(self.player.readLine()).strip()
+            if self.stage == "playback" and done == str(self.play_serial).encode():
+                self.deadline.stop()
+                self.stage = ""
+                if not self.queue:
+                    self.show("播报完成")
+                self.next_phrase()
 
     def engine_exited(self, *_):
         if self.synthesizing is not None:
@@ -262,14 +299,53 @@ class Announcements(QObject):
         self.recognition("指纹识别成功", f"模板 ID {slot}", ["指纹识别成功。"])
 
     @pyqtSlot(str)
+    def infrared_key(self, key):
+        phrase = IR_ACTIONS.get(key)
+        if phrase:
+            self.discard_navigation(("focus",))
+            self.submit("infrared", [phrase])
+
+    @pyqtSlot(str)
+    @pyqtSlot(str, bool)
+    def desktop_focus(self, title, moving=True):
+        if not title:
+            return
+        kinds = NAVIGATION_SPEECH if moving else ("focus",)
+        self.discard_navigation(kinds)
+        self.submit("focus", [title])
+
+    def discard_navigation(self, kinds):
+        self.queue = deque(job for job in self.queue if job[0] not in kinds)
+        if self.stage == "playback" and self.current_kind in kinds:
+            self.stage = ""
+            self.deadline.stop()
+            if self.player.state() != QProcess.NotRunning:
+                self.player_command(None)
+
+    @pyqtSlot()
+    def stop_infrared(self):
+        self.queue = deque(job for job in self.queue if job[0] not in NAVIGATION_SPEECH)
+        if self.stage == "playback" and self.current_kind in NAVIGATION_SPEECH:
+            self.stage = ""
+            self.stop_player()
+        elif self.stage != "synthesis":
+            return
+        self.stage = ""
+        self.deadline.stop()
+        if self.queue:
+            self.next_phrase()
+        else:
+            self.show("图标播报已关闭")
+
+    @pyqtSlot(str)
     def card(self, message):
         if message.startswith("发现新卡 "):
-            self.recognition("已读取新卡", "请登记姓名", ["读到一张新卡。请到签到簿登记姓名。"])
+            self.recognition("已读取新卡", "请登记姓名", [NEW_CARD])
         elif message.endswith(("签到成功", "今天已签到")):
             name = message.rsplit(" · ", 1)[0]
             fresh = message.endswith("签到成功")
             speech = name + ("，签到成功。" if fresh else "，今天已经签过到了。")
-            phrases = [speech] if ("card", speech) in self.ready or self.recorded(("card", speech)) else ["已读卡。", speech]
+            phrases = [speech] if ("card", speech) in self.ready or self.recorded(("card", speech)) else [READ_CARD, speech]
             self.recognition("刷卡成功", name + (" · 签到成功" if fresh else " · 今天已签到"), phrases)
         else:
             self.submit("card", ["这次签到没有保存，请查看屏幕上的提示。"])

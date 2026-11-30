@@ -14,6 +14,7 @@ Item {
     component Action: Rectangle {
         id: action
         property string label
+        property string remoteLabel: label
         signal tapped()
         height: 42
         radius: 7
@@ -67,6 +68,7 @@ Item {
                 }
                 TextInput {
                     id: query
+                    property string remoteLabel: "城市名称"
                     objectName: "weatherCity"
                     anchors { fill: parent; leftMargin: 10; rightMargin: 10 }
                     verticalAlignment: TextInput.AlignVCenter
@@ -95,6 +97,8 @@ Item {
     }
 
     Flickable {
+        readonly property bool remoteScroll: true
+        readonly property string remoteLabel: contentHeight > height + 1 ? "天气预报" : ""
         anchors { top: header.bottom; left: parent.left; right: parent.right; bottom: parent.bottom; margins: 22 }
         contentHeight: details.height
         clip: true

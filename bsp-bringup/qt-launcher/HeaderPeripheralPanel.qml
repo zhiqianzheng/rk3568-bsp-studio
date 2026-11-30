@@ -40,6 +40,7 @@ Item {
     component Button: Rectangle {
         id: button
         property string label
+        property string remoteLabel: label === "+" ? "增加" : label === "−" ? "减少" : label
         signal tapped
         radius: 8
         width: 125
@@ -181,7 +182,7 @@ Item {
                         visible: !!panel.nfc.state.pending
                         width: 226; height: 42; color: "#223c4c"; radius: 6
                         Label { anchors.centerIn: parent; visible: !cardName.text && !cardName.activeFocus; text: "输入持卡人姓名" }
-                        TextInput { id: cardName; anchors.fill: parent; anchors.margins: 6; color: "white"
+                        TextInput { id: cardName; property string remoteLabel: "持卡人姓名"; anchors.fill: parent; anchors.margins: 6; color: "white"
                             verticalAlignment: TextInput.AlignVCenter; clip: true; maximumLength: 32
                             font.family: panel.typeface; font.pixelSize: 19
                             onAccepted: saveName()
@@ -208,6 +209,8 @@ Item {
                 Label { text: "最近 50 条签到"; font.pixelSize: 22 }
                 Label { visible: !panel.nfc.state.history.length; text: "暂无签到记录"; color: "#a9c5d8" }
                 ListView { width: parent.width; height: parent.height - 40; clip: true
+                    readonly property bool remoteScroll: true
+                    readonly property string remoteLabel: contentHeight > height + 1 ? "签到记录" : ""
                     model: panel.nfc.state.history
                     delegate: Column {
                         width: ListView.view.width; height: 62
@@ -299,7 +302,7 @@ Item {
                         anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter }
                         text: modelData
                     }
-                    MouseArea { anchors.fill: parent; onClicked: panel.printer.select_device(index) }
+                    RemoteHit { remoteLabel: modelData; anchors.fill: parent; onClicked: panel.printer.select_device(index) }
                 }
             }
             Label {

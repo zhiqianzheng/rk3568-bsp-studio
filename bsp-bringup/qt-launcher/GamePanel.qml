@@ -82,7 +82,14 @@ Item {
             id: emulator
             anchors { fill: parent; margins: 6 }
             visible: running
-            onChanged: { if (!running && panel.visible) library.forceActiveFocus() }
+            readonly property string remoteLabel: "游戏画面"
+            property bool remotePlaying: false
+            readonly property bool remoteModal: remotePlaying
+            function remoteBegin() { remotePlaying = true; remote_button("开始") }
+            function remoteEnd(cancelled) { remote_button("") }
+            function remoteKey(key) { remote_button(key); return true }
+            function remoteBack() { remotePlaying = false; stop() }
+            onChanged: { if (!running) { remotePlaying = false; if (panel.visible) library.forceActiveFocus() } }
         }
         Column {
             anchors { fill: parent; margins: 18 }
@@ -129,6 +136,8 @@ Item {
 
     TouchArcade {
         id: arcade
+        readonly property bool remoteModal: true
+        function remoteBack() { closeGame() }
         anchors.fill: parent
         visible: title !== ""
         typeface: panel.typeface
@@ -145,6 +154,7 @@ Item {
     component GameButton: Rectangle {
         id: button
         property string label
+        property string remoteLabel: label
         property bool selected: false
         signal tapped()
         height: 41

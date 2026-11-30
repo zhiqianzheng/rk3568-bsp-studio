@@ -33,7 +33,7 @@ Item {
                 radius: 8
                 color: panel.lanSelected === (index === 1) ? "#31566f" : "#1e303f"
                 Label { anchors.centerIn: parent; text: modelData }
-                MouseArea { anchors.fill: parent; onClicked: panel.lanSelected = index === 1 }
+                RemoteHit { remoteLabel: modelData; anchors.fill: parent; onClicked: panel.lanSelected = index === 1 }
             }
         }
     }
@@ -67,7 +67,8 @@ Item {
                 radius: 8
                 color: tap.pressed ? "#416481" : "#29465e"
                 Label { anchors.centerIn: parent; text: panel.reveal ? "隐藏访问码" : "显示访问码" }
-                MouseArea {
+                RemoteHit {
+                    remoteLabel: panel.lanSelected ? "" : panel.reveal ? "隐藏访问码" : "显示访问码"
                     id: tap
                     anchors.fill: parent
                     onClicked: {

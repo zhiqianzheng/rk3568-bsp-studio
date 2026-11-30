@@ -2,6 +2,20 @@
 #include "rk3568-company-dsi0-csi0-servo-color.dts"
 
 / {
+	ir-receiver {
+		compatible = "gpio-ir-receiver";
+		/* J14-31, HX1838 demodulated output is active low. */
+		gpios = <&gpio3 RK_PB6 GPIO_ACTIVE_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&ir_rx_j14>;
+	};
+
+	ir-transmitter {
+		compatible = "pwm-ir-tx";
+		/* J14-23 drives the base resistor of an external NPN. */
+		pwms = <&pwm14 0 26316 0>;
+	};
+
 	ambient-sensor {
 		compatible = "dht11";
 		/* J14 物理第 15 脚。DATA 为 3.3 V 单总线，不占用 I2C3。 */
@@ -21,6 +35,12 @@
 &pinctrl {
 	pinctrl-names = "default";
 	pinctrl-0 = <&hall_d0>;
+
+	infrared {
+		ir_rx_j14: ir-rx-j14 {
+			rockchip,pins = <3 RK_PB6 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+	};
 
 	hall-sensor {
 		hall_d0: hall-d0 {
@@ -100,6 +120,13 @@
 &uart9 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&uart9m1_xfer>;
+	status = "okay";
+};
+
+/* PWM14_M1 goes to J14-23; the SPI3 strip only uses J14-19 (MOSI). */
+&pwm14 {
+	pinctrl-names = "active";
+	pinctrl-0 = <&pwm14m1_pins>;
 	status = "okay";
 };
 

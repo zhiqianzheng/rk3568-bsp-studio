@@ -16,6 +16,7 @@ Rectangle {
     component Action: Rectangle {
         id: action
         property string label
+        property string remoteLabel: label
         signal tapped()
         width: caption.implicitWidth + 24
         height: 38
@@ -87,7 +88,10 @@ Rectangle {
         }
         Label { width:parent.width; text:panel.readings.message || "最近 100 条交班记录　·　持续异常优先"; color:"#90cbcf"; font.pixelSize:16 }
         ListView {
-            id: history; width:parent.width; height:Math.max(60,body.height-y); clip:true;spacing:4
+            id: history;
+            readonly property bool remoteScroll: true
+            readonly property string remoteLabel: contentHeight > height + 1 ? "交班记录" : ""
+            width:parent.width; height:Math.max(60,body.height-y); clip:true;spacing:4
             model:panel.readings.events || []
             Label { visible:history.count===0; text:"暂无事件"; color:"#97aaba" }
             delegate: Rectangle {

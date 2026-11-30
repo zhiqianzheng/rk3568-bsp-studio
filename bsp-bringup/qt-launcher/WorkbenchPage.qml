@@ -5,6 +5,8 @@ Item {
     property string primary
     property string secondary
     property int tab: 0
+    readonly property bool remoteModal: tab !== 0
+    function remoteBack() { Qt.inputMethod.hide(); tab = 0 }
     property string exportStatus: ""
     onTabChanged: exportStatus=""
     default property alias pages: stack.data

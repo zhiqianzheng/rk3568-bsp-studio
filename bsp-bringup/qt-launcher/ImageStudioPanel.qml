@@ -19,13 +19,15 @@ Item {
             Rectangle {
                 width: parent.width; height: Math.min(116,Math.max(50,panel.height-208)); radius:8; color:"#20384b"; clip:true
                 Text { anchors { fill: parent; margins:10 } visible: !prompt.text; text:"例如：清晨云海中的山城";color:"#9bb1c1";font.family:panel.typeface }
-                TextEdit { id: prompt; anchors { fill:parent; margins:10 } color:"white"; font.family:panel.typeface; font.pixelSize:18; wrapMode:TextEdit.Wrap; selectByMouse:true }
+                TextEdit { id: prompt; property string remoteLabel: "图片描述"; anchors { fill:parent; margins:10 } color:"white"; font.family:panel.typeface; font.pixelSize:18; wrapMode:TextEdit.Wrap; selectByMouse:true }
             }
             Row {
                 spacing: 8
                 Button {
                     label: mic.phase==="recording" ? "松开转文字" : mic.phase==="recognizing" ? "正在识别…" : "按住描述"
                     enabled: !panel.studio.busy && (mic.phase==="idle" || mic.phase==="recording")
+                    function remoteBegin() { pressed() }
+                    function remoteEnd(cancel) { if (cancel) cancelled(); else released() }
                     onPressed: {prompt.focus=false; Qt.inputMethod.hide(); imageDictation.start_recording()}
                     onReleased: imageDictation.finish_recording()
                     onCancelled: imageDictation.stop_audio()
@@ -56,6 +58,7 @@ Item {
     component Button: Rectangle {
         id: button
         property string label
+        property string remoteLabel: label
         signal tapped();signal pressed();signal released();signal cancelled()
         width:135;height:44;radius:8;opacity:enabled?1:0.45;color:hit.pressed?"#43746f":"#284a53"
         Text { anchors.centerIn:parent;text:button.label;color:"white";font.family:panel.typeface;font.pixelSize:17 }

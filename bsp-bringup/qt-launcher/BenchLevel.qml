@@ -41,7 +41,7 @@ Item {
                     width: 148; height: 48; radius: 8; color: "#2d495a"
                     enabled: index === 0 ? usable : relative; opacity: enabled ? 1 : 0.45
                     Text { anchors.centerIn: parent; text: modelData; color: "white"; font.pixelSize: 18 }
-                    MouseArea { anchors.fill: parent; onClicked: { relative = index === 0; zeroX = relative ? angle(0) : 0; zeroY = relative ? angle(1) : 0 } }
+                    RemoteHit { remoteLabel: modelData; anchors.fill: parent; onClicked: { relative = index === 0; zeroX = relative ? angle(0) : 0; zeroY = relative ? angle(1) : 0 } }
                 }
             }
         }

@@ -40,6 +40,7 @@ Item {
     component Button: Rectangle {
         id: button
         property string label
+        property string remoteLabel: label
         signal tapped
         width: 132
         height: 44
@@ -171,6 +172,8 @@ Item {
         anchors { fill: parent; margins: 24 }
         radius: 12
         color: "#182733"
+        readonly property bool remoteModal: true
+        function remoteBack() { cancelEdit.tapped() }
         visible: panel.editing || !!panel.promptMode
         onVisibleChanged: { if (!visible) Qt.inputMethod.hide() }
 
@@ -191,6 +194,7 @@ Item {
                 border.color: "#3b5b74"
                 TextInput {
                     id: entry
+                    property string remoteLabel: panel.editing ? "设备名称" : "配对码"
                     objectName: "bluetoothText"
                     anchors { fill: parent; leftMargin: 12; rightMargin: 12 }
                     verticalAlignment: TextInput.AlignVCenter
@@ -209,6 +213,7 @@ Item {
                 Button {
                     objectName: "bluetoothCancelDialog"
                     width: 90
+                    id: cancelEdit
                     label: "取消"
                     onTapped: {
                         if (panel.promptMode === "display")

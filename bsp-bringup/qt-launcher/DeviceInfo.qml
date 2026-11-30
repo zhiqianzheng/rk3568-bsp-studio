@@ -25,12 +25,14 @@ Item {
             anchors { right: parent.right; rightMargin: 24; verticalCenter: parent.verticalCenter }
             color: refresh.pressed ? "#395d75" : "#293e51"
             Text { anchors.centerIn: parent; text: "Refresh"; color: "white"; font.pixelSize: 19 }
-            MouseArea { id: refresh; anchors.fill: parent; onClicked: boardInfo.refresh() }
+            RemoteHit { remoteLabel: "刷新"; id: refresh; anchors.fill: parent; onClicked: boardInfo.refresh() }
         }
     }
 
     Flickable {
         id: scroll
+        readonly property bool remoteScroll: true
+        readonly property string remoteLabel: contentHeight > height + 1 ? "设备详情" : ""
         anchors { top: toolbar.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
         clip: true
         contentHeight: groups.height + 16

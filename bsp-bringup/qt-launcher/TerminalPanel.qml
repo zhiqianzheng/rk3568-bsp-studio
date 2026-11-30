@@ -9,6 +9,7 @@ Item {
     component Control: Rectangle {
         id: control
         property string label
+        property string remoteLabel: ({"↑":"光标上移", "↓":"光标下移", "←":"光标左移", "→":"光标右移"})[label] || label
         signal tapped()
         width: label.length > 3 ? 100 : 58
         height: 37

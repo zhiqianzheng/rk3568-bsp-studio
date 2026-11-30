@@ -2,6 +2,8 @@ import QtQuick 2.15
 
 Flickable {
     id: panel
+    readonly property bool remoteScroll: true
+    readonly property string remoteLabel: contentHeight > height + 1 ? "外设读数" : ""
     property string typeface
     clip: true
     contentWidth: width

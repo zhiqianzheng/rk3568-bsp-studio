@@ -97,7 +97,7 @@ Rectangle {
                            game.memory && revealed ? "#28756c":"#31536a"
                     Text { anchors.centerIn: parent; font.pixelSize: parent.width*.43; color: "white"
                         text: game.memory ? (parent.revealed ? game.symbols[game.cells[index]] || "" : "?") : game.lights ? "" : game.cells[index] || "" }
-                    MouseArea { anchors.fill: parent; onClicked: game.play(index) }
+                    RemoteHit { remoteLabel: "第" + (index+1) + "格"; anchors.fill: parent; onClicked: game.play(index) }
                 }
             }
         }
@@ -110,7 +110,7 @@ Rectangle {
                 model: ["重新开始","返回游戏库"]
                 Rectangle { width: 180; height: 46; radius: 8; color: "#305366"
                     Text { anchors.centerIn: parent; text: modelData; color:"white";font.family:game.typeface;font.pixelSize:18 }
-                    MouseArea { anchors.fill:parent; onClicked: index===0 ? game.reset() : game.closeGame() }
+                    RemoteHit { remoteLabel: modelData; anchors.fill:parent; onClicked: index===0 ? game.reset() : game.closeGame() }
                 }
             }
         }

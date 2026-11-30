@@ -32,6 +32,7 @@ from network_status import NetworkStatus
 from remote_desktop import RemoteDesktop
 from fc_game import GameView
 from expansion_status import ExpansionStatus
+from infrared_remote import InfraredRemote
 from lx_view import LxView
 from ota_panel import OtaPanel
 from wallpaper import Wallpapers
@@ -338,6 +339,9 @@ def main():
     board_info = BoardInfo()
     expansion = ExpansionStatus()
     engine.rootContext().setContextProperty("expansionStatus", expansion)
+    infrared = InfraredRemote(app)
+    engine.rootContext().setContextProperty("infraredRemote", infrared)
+    app.aboutToQuit.connect(infrared.close)
     wifi_settings = WifiSettings()
     hotspot_settings = HotspotSettings()
     network_status = NetworkStatus(app)
@@ -356,6 +360,9 @@ def main():
                                   lambda: engine.rootObjects()[0].property("page"), app)
     fingerprint.matched.connect(announcements.fingerprint_matched)
     nfc.notification.connect(announcements.card)
+    infrared.keyPressed.connect(announcements.infrared_key)
+    infrared.speechDisabled.connect(announcements.stop_infrared)
+    infrared.set_page_open(False)
     engine.rootContext().setContextProperty("announcements", announcements)
     app.aboutToQuit.connect(announcements.shutdown)
     bluetooth_settings = BluetoothSettings()

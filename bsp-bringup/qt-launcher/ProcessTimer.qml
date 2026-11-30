@@ -24,7 +24,7 @@ Item {
             Repeater { model: [started >= 0 ? "暂停" : saved > 0 ? "继续" : "开始", "记一段", "清零"]
                 Rectangle { width: 94; height: 48; radius: 8; color: "#2d495a"; enabled: index === 0 || (index === 1 ? started >= 0 : started < 0 && saved > 0); opacity: enabled ? 1 : 0.4
                     Text { anchors.centerIn: parent; text: modelData; color: "white"; font.pixelSize: 18 }
-                    MouseArea { anchors.fill: parent; onClicked: {
+                    RemoteHit { remoteLabel: modelData; anchors.fill: parent; onClicked: {
                         if (index === 0) {
                             if (started >= 0) { saved = elapsed(); started = -1; current = saved }
                             else started = benchClock.milliseconds()
@@ -44,6 +44,8 @@ Item {
         Text { text: "最近 100 段    ·    分段用时 / 累计用时"; color: "#a9c5d8"; font.pixelSize: 20 }
         Text { visible: laps.count === 0; text: "每完成一道工序，点「记一段」。"; color: "#a9c5d8"; font.pixelSize: 17 }
         ListView {
+            readonly property bool remoteScroll: true
+            readonly property string remoteLabel: contentHeight > height + 1 ? "分段记录" : ""
             width: parent.width; height: timerPage.height-110; clip: true; model: laps; spacing: 4
             delegate: Rectangle {
                 width: ListView.view.width; height: 43; radius: 6; color: "#213440"

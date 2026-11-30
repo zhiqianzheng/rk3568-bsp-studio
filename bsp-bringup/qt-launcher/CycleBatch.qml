@@ -47,7 +47,10 @@ Item {
         }
         Text { visible: !!(notice||job.error);text:notice||job.error||"";color:"#f3c684";font.pixelSize:17 }
         Text { visible:!!job.id;text:"最近完工记录";color:"#a4bdca";font.pixelSize:18 }
-        ListView {width:parent.width;height:Math.max(80,panel.height-y-12);clip:true;spacing:4;model:job.times||[]
+        ListView {
+            readonly property bool remoteScroll: true
+            readonly property string remoteLabel: contentHeight > height + 1 ? "完工记录" : ""
+            width:parent.width;height:Math.max(80,panel.height-y-12);clip:true;spacing:4;model:job.times||[]
             delegate:Rectangle {width:parent.width;height:36;color:"#1e3341";radius:6
                 Text { x:12;anchors.verticalCenter:parent.verticalCenter;text:"第 "+(job.count-index)+" 件     "+Number(modelData).toFixed(2)+" 秒     "+(modelData>job.target?"超过目标":"达标");color:modelData>job.target?"#f7be86":"#96d7c3";font.pixelSize:17 }
             }

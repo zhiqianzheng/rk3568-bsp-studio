@@ -18,6 +18,13 @@ driver=/opt/qt-launcher/drivers/srf04.ko
 if [ -r "$driver" ] && [ ! -d /sys/module/srf04 ]; then
     /opt/qt-launcher/bin/busybox insmod "$driver" || echo "Ultrasonic IIO driver failed to load"
 fi
+for module in rc-core ir-nec-decoder gpio-ir-recv pwm-ir-tx; do
+    sysname=$(printf '%s' "$module" | tr - _)
+    if [ ! -d "/sys/module/$sysname" ] && [ -r "/opt/qt-launcher/drivers/$module.ko" ]; then
+        /opt/qt-launcher/bin/busybox insmod "/opt/qt-launcher/drivers/$module.ko" ||
+            echo "Infrared module $module failed to load"
+    fi
+done
 for sensor in /sys/bus/platform/devices/ultrasonic-sensor/iio:device*; do
     if [ -r "$sensor/in_distance_raw" ]; then
         echo "Ultrasonic IIO ready"

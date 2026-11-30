@@ -1,6 +1,8 @@
 import QtQuick 2.15
 ListView {
     id: list
+    readonly property bool remoteScroll: true
+    readonly property string remoteLabel: contentHeight > height + 1 ? "历史记录" : ""
     property string kind
     clip: true; spacing: 6
     function refresh() { if (visible && kind) model = workshop.history(kind) }

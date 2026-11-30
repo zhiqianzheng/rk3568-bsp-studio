@@ -7,6 +7,8 @@ Item {
     property int task: 0
     property int wavIndex: 0
     property bool live: false
+    readonly property bool remoteModal: live
+    function remoteBack() { stopLive() }
     property string cameraStatus: ""
     property var tasks: ["Object detection", "Hand gestures", "Speech recognition"]
     FontLoader {
@@ -34,6 +36,7 @@ Item {
     component Action: Rectangle {
         id: button
         property string label
+        property string remoteLabel: label
         property bool selected: false
         signal tapped()
         height: 50
@@ -277,6 +280,8 @@ Item {
             visible: resultImage.status === Image.Ready
         }
         Flickable {
+            readonly property bool remoteScroll: true
+            readonly property string remoteLabel: contentHeight > height + 1 ? "识别结果" : ""
             id: resultScroll
             anchors { top: resultImage.bottom; bottom: parent.bottom; left: parent.left; right: parent.right; margins: 16 }
             contentHeight: resultText.implicitHeight

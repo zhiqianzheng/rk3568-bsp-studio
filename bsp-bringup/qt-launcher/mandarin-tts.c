@@ -1,4 +1,4 @@
-// Build against the sherpa-onnx v1.12.25 C API for aarch64.
+// Usage: mandarin-tts output.wav [lexicon.txt]. The default uses the model's original lexicon.
 #define _POSIX_C_SOURCE 200809L
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,11 +8,11 @@
 int main(int argc, char **argv) {
     char *text = NULL;
     size_t size = 0;
-    if (argc != 2)
+    if (argc != 2 && argc != 3)
         return 1;
     SherpaOnnxOfflineTtsConfig config = {0};
     config.model.vits.model = MODEL "zh_CN-xiao_ya-medium.onnx";
-    config.model.vits.lexicon = MODEL "lexicon.txt";
+    config.model.vits.lexicon = argc == 3 ? argv[2] : MODEL "lexicon.txt";
     config.model.vits.tokens = MODEL "tokens.txt";
     config.model.num_threads = 3;
     config.model.provider = "cpu";

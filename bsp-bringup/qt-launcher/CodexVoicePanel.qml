@@ -39,6 +39,7 @@ Item {
     component Action: Rectangle {
         id: button
         property string label
+        property string remoteLabel: label
         signal tapped
         height: 42
         width: word.implicitWidth + 26
@@ -209,6 +210,12 @@ Item {
             }
             MouseArea {
                 id: talk
+                property string remoteLabel: panel.chat.hookRecording ? "取消本次录音" : "按住说话"
+                function remoteBegin() { input.focus = false; Qt.inputMethod.hide(); if (!panel.chat.hookRecording) panel.controller.start_recording() }
+                function remoteEnd(cancelled) {
+                    if (cancelled || panel.chat.hookRecording) panel.controller.stop_audio()
+                    else panel.controller.finish_recording()
+                }
                 anchors.fill: parent
                 enabled: panel.idle || panel.recording
                 property bool discard: false
@@ -255,6 +262,7 @@ Item {
             }
             TextInput {
                 id: input
+                    property string remoteLabel: "输入消息"
                 objectName: "codexMessageInput"
                 anchors { fill: parent; leftMargin: 12; rightMargin: 12 }
                 verticalAlignment: TextInput.AlignVCenter
@@ -284,6 +292,8 @@ Item {
     Rectangle {
         anchors.fill: parent
         z: 80
+        readonly property bool remoteModal: true
+        function remoteBack() { boardAdmin.cancel() }
         color: "#f5182532"
         visible: typeof boardAdmin !== "undefined" && !boardAdmin.state.sessionEnabled && !!boardAdmin.state.command
         MouseArea { anchors.fill: parent }
@@ -300,8 +310,8 @@ Item {
             }
             Row { spacing: 16
                 Action { label: "取消"; onTapped: boardAdmin.cancel() }
-                Action { label: "授权本次会话"; onTapped: boardAdmin.set_session_enabled(true) }
-                Action { label: "仅执行此条"; enabled: parent.parent.parent.visible && !boardAdmin.state.running
+                Action { remoteLabel: ""; label: "授权本次会话"; onTapped: boardAdmin.set_session_enabled(true) }
+                Action { remoteLabel: ""; label: "仅执行此条"; enabled: parent.parent.parent.visible && !boardAdmin.state.running
                     onTapped: boardAdmin.approve() }
             }
         }

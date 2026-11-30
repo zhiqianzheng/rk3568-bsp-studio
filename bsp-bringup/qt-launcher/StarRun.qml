@@ -4,6 +4,14 @@ Rectangle {
     id: arena
     color: "#071025"
     signal leave()
+    readonly property bool remoteModal: true
+    function remoteBack() { leave() }
+    function remoteKey(key) {
+        if (shields <= 0 || key === "OK") return false
+        if (key === "←" || key === "→") targetX = Math.max(.04, Math.min(.96, targetX + (key === "←" ? -.08 : .08)))
+        else targetY = Math.max(.06, Math.min(.94, targetY + (key === "↑" ? -.09 : .09)))
+        return true
+    }
     property int score: 0
     property int shields: 3
     property real shipX: 0.16
@@ -146,11 +154,11 @@ Rectangle {
         anchors { right:parent.right; top:parent.top; margins:10 }
         width:95;height:40;radius:8;color:"#263952"
         Text { anchors.centerIn:parent; color:"white";font.pixelSize:16;text:"返回游戏库" }
-        MouseArea { anchors.fill:parent;onClicked:arena.leave() }
+        RemoteHit { remoteLabel: "返回游戏库"; anchors.fill:parent;onClicked:arena.leave() }
     }
     Rectangle {
         anchors.centerIn:parent;width:230;height:100;radius:12;color:"#263952";visible:shields<=0
         Text { anchors.centerIn:parent;horizontalAlignment:Text.AlignHCenter;color:"white";font.pixelSize:20;text:"本次得分 "+score+"\n点击再次出击" }
-        MouseArea { anchors.fill:parent;onClicked:start() }
+        RemoteHit { remoteLabel: "再次出击"; anchors.fill:parent;onClicked:start() }
     }
 }

@@ -319,6 +319,7 @@ class GameView(QQuickPaintedItem):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.keys = set()
+        self.remote_key = None
         self.inputs = EvdevInputs()
         self.paths = []
         self.status_text = ""
@@ -421,12 +422,17 @@ class GameView(QQuickPaintedItem):
             self.timer.start(max(1, round(1000 * (self.deadline - now))))
 
     def key_down(self, port, button):
-        return (port == 0 and button in self.keys) or button in self.inputs.keys[port]
+        return (port == 0 and (button in self.keys or button == self.remote_key)) or button in self.inputs.keys[port]
+
+    @pyqtSlot(str)
+    def remote_button(self, key):
+        self.remote_key = {"开始": 3, "↑": 4, "↓": 5, "←": 6, "→": 7, "OK": 8}.get(key)
 
     @pyqtSlot()
     def stop(self):
         self.timer.stop()
         self.keys.clear()
+        self.remote_key = None
         self.inputs.close()
         if self.session:
             self.session.close()

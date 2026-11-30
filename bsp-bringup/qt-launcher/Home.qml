@@ -64,9 +64,21 @@ PanelWindow {
                 window.voiceExpanded = true
         }
     }
-    onPageChanged: usbPrinter.set_active(page === 22 || page === 28 || page === 31)
+    onPageChanged: {
+        usbPrinter.set_active(page === 22 || page === 28 || page === 31)
+        infraredRemote.set_page_open(page === 38)
+    }
     property int page: -1
     property int folder: -1
+    property int homeSelection: 0
+    property int folderSelection: 0
+    property int musicSelection: 0
+    property bool outsideTiles: false
+    readonly property var musicPages: [24, 26]
+    property bool musicFromMenu: false
+    readonly property int shortcutSelection: folder < 0 ? homeSelection : folderSelection
+    readonly property bool showSelection: infraredRemote.state.navigationEnabled && infraredRemote.state.learned.length > 0
+    readonly property color selectionColor: "#ffd36d"
     readonly property var apps: [
         { title: "摄像头", accent: "#54d3b2", page: 0 },
         { title: "设备信息", accent: "#79adff", page: 1 },
@@ -105,11 +117,12 @@ PanelWindow {
         { title: "安装找平验收", accent: "#75edc3", page: 34 },
         { title: "电阻选型台", accent: "#ffcf86", page: 35 },
         { title: "工序节拍台", accent: "#8fc6ee", page: 36 },
-        { title: "日期与时间", accent: "#8fc6ee", page: 37 }
+        { title: "日期与时间", accent: "#8fc6ee", page: 37 },
+        { title: "红外遥控", accent: "#ffb58c", page: 38 }
     ]
     readonly property var folders: [
         { title: "视觉与 AI", summary: "摄像头 · AI 模型", accent: "#54d3b2", apps: [0, 5] },
-        { title: "外设与环境", summary: "传感器 · 定位 · 打印", accent: "#f38a92", apps: [32, 4, 7, 8, 11, 12, 13, 14, 15, 16, 17, 21, 22, 29, 30] },
+        { title: "外设与环境", summary: "传感器 · 定位 · 打印", accent: "#f38a92", apps: [32, 38, 4, 7, 8, 11, 12, 13, 14, 15, 16, 17, 21, 22, 29, 30] },
         { title: "系统工具", summary: "网络 · 蓝牙 · 远程控制", accent: "#79adff", apps: [1, 2, 6, 9, 10, 19, 25, 33, 37] }
     ]
     readonly property bool atDesktop: page < 0 && folder < 0
@@ -121,7 +134,173 @@ PanelWindow {
     FontLoader { id: menuTypeface; source: "VoiceFont.ttf" }
     Component.onCompleted: { if (startCamera) openPage(0) }
     onActiveChanged: { if (!active && page === 4) servoColor.stop_servo() }
-    onFolderChanged: { if (shortcuts) shortcuts.contentY = 0 }
+    onFolderChanged: {
+        if (shortcuts) shortcuts.contentY = 0
+        Qt.callLater(revealShortcut)
+    }
+
+    function revealShortcut() {
+        if (page >= 0 || !showSelection) return
+        shortcutGrid.forceLayout()
+        var tile = shortcutTiles.itemAt(shortcutSelection)
+        if (!tile) return
+        shortcuts.cancelFlick()
+        if (tile.y < shortcuts.contentY)
+            shortcuts.contentY = tile.y
+        else if (tile.y + tile.height > shortcuts.contentY + shortcuts.height)
+            shortcuts.contentY = Math.max(0, tile.y + tile.height - shortcuts.height)
+    }
+
+    function selectShortcut(index) {
+        if (folder < 0) homeSelection = index
+        else folderSelection = index
+    }
+
+    function activateShortcut(index, fromInfrared) {
+        var entry = desktopEntries[index]
+        if (!entry) return
+        outsideTiles = false
+        selectShortcut(index)
+        if (!fromInfrared && infraredRemote.state.speechEnabled)
+            announcements.desktop_focus(entry.title)
+        if (entry.apps === undefined) {
+            openPage(entry.page, fromInfrared)
+        } else {
+            folderSelection = 0
+            folder = index
+        }
+    }
+
+    function moveShortcut(key) {
+        var index = shortcutSelection
+        var cols = shortcutGrid.columns
+        var column = index % cols
+        var last = desktopEntries.length - 1
+        if (key === "←" && column > 0) --index
+        else if (key === "→" && column + 1 < cols && index < last) ++index
+        else if (key === "↑" && index >= cols) index -= cols
+        else if (key === "↓" && index - column + cols <= last) index = Math.min(index + cols, last)
+        if (index === shortcutSelection && (key === "↑" || key === "↓")) {
+            leaveTiles(shortcutTiles.itemAt(index), key)
+            return
+        }
+        selectShortcut(index)
+        revealShortcut()
+    }
+
+    function activateMusicTile(index, fromInfrared) {
+        musicSelection = index
+        var entry = apps[musicPages[index]]
+        if (!fromInfrared && infraredRemote.state.speechEnabled)
+            announcements.desktop_focus(entry.title)
+        openPage(entry.page)
+    }
+
+    function leaveTiles(tile, key) {
+        if (!tile) return
+        outsideTiles = true
+        controls.sync()
+        controls.current = tile
+        controls.navigate(key)
+        returnToTile()
+    }
+
+    function returnToTile() {
+        var item = controls.current
+        if (!outsideTiles || controls.scope !== displaySurface || !item || item.remoteTileIndex === undefined) return
+        if (page === 3) musicSelection = item.remoteTileIndex
+        else { selectShortcut(item.remoteTileIndex); revealShortcut() }
+        outsideTiles = false
+    }
+
+    function focusedTitle() {
+        if (desktopMenu.mode === "tasks") return desktopMenu.focusedTitle()
+        if (controls.scope) { controls.sync(); return controls.title }
+        if (page < 0) return desktopEntries[shortcutSelection].title
+        if (page === 3) return apps[musicPages[musicSelection]].title
+        return ""
+    }
+
+    function focusedControl() {
+        if (desktopMenu.mode === "tasks") return "task/" + desktopMenu.selectedTask
+        if (controls.scope) return controls.current
+        if (page < 0) return shortcutTiles.itemAt(shortcutSelection)
+        if (page === 3) return musicTiles.itemAt(musicSelection)
+        return null
+    }
+
+    function navigateRemote(key) {
+        if (key === "0") {
+            outsideTiles = false
+            desktopMenu.mode = ""
+            musicMenu.visible = false
+            volumeBox.visible = false
+            lxSearch.visible = false
+            homeSelection = 0
+            folder = -1
+            openPage(-1)
+            Qt.callLater(revealShortcut)
+        } else if (key === "*") {
+            if (desktopMenu.mode !== "tasks") {
+                musicMenu.visible = false
+                volumeBox.visible = false
+                Qt.inputMethod.hide()
+                desktopMenu.show("tasks")
+            }
+        } else if (desktopMenu.mode === "tasks" || (desktopMenu.visible && key === "#")) {
+            desktopMenu.navigate(key)
+        } else if (key === "#") {
+            if (touchKeyboard.visible) Qt.inputMethod.hide()
+            else if (volumeBox.visible) volumeBox.visible = false
+            else if (musicMenu.visible) musicMenu.visible = false
+            else if (lxSearch.visible) lxSearch.visible = false
+            else if (!controls.back()) {
+                if (outsideTiles) outsideTiles = false
+                else goBack()
+            }
+        } else if (controls.scope) {
+            if (touchKeyboard.visible && touchKeyboard.item) touchKeyboard.item.remoteTyping = true
+            controls.navigate(key)
+            returnToTile()
+        } else if (page < 0) {
+            if (key === "OK") activateShortcut(shortcutSelection, true)
+            else moveShortcut(key)
+        } else if (page === 3) {
+            if (key === "←") musicSelection = 0
+            else if (key === "→") musicSelection = 1
+            else if (key === "OK") activateMusicTile(musicSelection, true)
+            else leaveTiles(musicTiles.itemAt(musicSelection), key)
+        }
+    }
+
+    ControlNavigator {
+        id: controls
+        objectName: "remoteControls"
+        surface: window.displaySurface
+        page: window.page
+        enabled: window.showSelection
+        highlight: window.selectionColor
+        scope: desktopMenu.mode === "tasks" ? null : desktopMenu.visible ? desktopMenu
+               : touchKeyboard.visible ? touchKeyboard : volumeBox.visible ? volumeBox : musicMenu.visible ? musicMenu
+               : lxSearch.visible ? lxSearch : voiceSheet.visible ? voiceSheet
+               : window.outsideTiles || (window.page >= 0 && window.page !== 3) ? surface : null
+    }
+
+    Connections {
+        target: infraredRemote
+        function onNavigationReleased(cancelled) { controls.release(cancelled) }
+        function onNavigationRequested(key) {
+            var previous = window.focusedTitle()
+            var previousControl = window.focusedControl()
+            var openingTasks = key === "*" && desktopMenu.mode !== "tasks"
+            window.navigateRemote(key)
+            if (!infraredRemote.state.speechEnabled) return
+            var current = window.focusedTitle()
+            if (openingTasks) announcements.desktop_focus(desktopMenu.tasksTitle, true)
+            else if (current && (current !== previous || window.focusedControl() !== previousControl))
+                announcements.desktop_focus(current, key !== "OK" && key !== "#")
+        }
+    }
 
     Rectangle {
         id: cardNotice
@@ -190,19 +369,22 @@ PanelWindow {
         }
     }
 
-    function openPage(index) {
+    function openPage(index, fromInfrared) {
         if ((index === 20 || index === 23) && remoteDesktop.webPointer)
             return
+        outsideTiles = false
         var leavingCamera = page === 0 && index !== 0
         if (page === 4 && index !== 4)
             servoColor.stop_servo()
         if (page === 7 && index !== 7 && servoColor.state.ledOn)
             servoColor.set_led(false)
         if (index === 23) {
-            // 从板屏的管理员语音入口开启本次会话；远程点击在上方已拦截。
+            // Only a tap on the board itself enables a new administrator session.
             voiceInBackground = true
-            boardAdmin.set_session_enabled(true)
+            if (!fromInfrared) boardAdmin.set_session_enabled(true)
         }
+        if (index === 3 && page !== 24 && page !== 26) musicSelection = 0
+        if (index === 24 && page !== 24) musicFromMenu = page === 3
         voiceExpanded = false
         if (index === 18 || index === 24 || index === 27)
             musicPlayer.stop()
@@ -222,12 +404,12 @@ PanelWindow {
             Qt.inputMethod.hide()
             return
         }
-        if (page === 24) {
+        if (page === 26 || (page === 24 && musicFromMenu)) {
+            openPage(3)
+        } else if (page === 24) {
             folder = -1
             openPage(-1)
-        } else if (page === 26)
-            openPage(3)
-        else if (page >= 0)
+        } else if (page >= 0)
             openPage(-1)
         else
             folder = -1
@@ -235,6 +417,7 @@ PanelWindow {
 
     Rectangle {
         id: topBar
+        readonly property bool remoteToolbar: true
 
         Column {
             anchors { right: stopAnnouncement.left; left: pageTitle.right; margins: 12; verticalCenter: parent.verticalCenter }
@@ -293,7 +476,7 @@ PanelWindow {
                             c.stroke()
                         }
                     }
-                    MouseArea { anchors.fill: parent; onClicked: {
+                    RemoteHit { remoteLabel: modelData === "voice" ? "" : modelData === "tasks" ? "任务管理器" : "电源"; anchors.fill: parent; onClicked: {
                         volumeBox.visible = false; musicMenu.visible = false
                         if (modelData === "voice") window.toggleVoicePanel()
                         else desktopMenu.show(modelData)
@@ -308,7 +491,7 @@ PanelWindow {
             width: visible ? 44 : 0; height: 44; radius: 8
             color: musicMenu.visible ? "#345668" : "transparent"
             Text { anchors.centerIn: parent; text: "♫"; font.pixelSize: 27; color: "#d7eaff" }
-            MouseArea { anchors.fill: parent; onClicked: { volumeBox.visible=false; musicMenu.visible=!musicMenu.visible } }
+            RemoteHit { remoteLabel: "音乐控制"; anchors.fill: parent; onClicked: { volumeBox.visible=false; musicMenu.visible=!musicMenu.visible } }
         }
         Rectangle {
             id: volumeButton
@@ -332,7 +515,7 @@ PanelWindow {
                     }
                 }
             }
-            MouseArea { anchors.fill: parent; onClicked: { musicMenu.visible=false; volumeBox.visible = !volumeBox.visible } }
+            RemoteHit { remoteLabel: "音量"; anchors.fill: parent; onClicked: { musicMenu.visible=false; volumeBox.visible = !volumeBox.visible } }
         }
         Item {
             id: clockBadge
@@ -347,7 +530,7 @@ PanelWindow {
                 font.family: window.menuFont
                 font.pixelSize: 22
             }
-            MouseArea { anchors.fill: parent; onClicked: window.openPage(19) }
+            RemoteHit { remoteLabel: "天气"; anchors.fill: parent; onClicked: window.openPage(19) }
         }
         z: 145
         width: parent.width
@@ -365,12 +548,13 @@ PanelWindow {
             color: back.pressed ? "#3b5367" : "#293e51"
             Text {
                 anchors.centerIn: parent
-                text: window.page === 24 ? "‹  首页" : window.page === 26 ? "‹  返回音乐" : window.page >= 0 && window.folder >= 0 ? "‹  返回分类" : "‹  首页"
+                text: window.page === 26 || (window.page === 24 && window.musicFromMenu) ? "‹  返回音乐" :
+                      window.page >= 0 && window.page !== 24 && window.folder >= 0 ? "‹  返回分类" : "‹  首页"
                 color: "white"
                 font.family: window.menuFont
                 font.pixelSize: 20
             }
-            MouseArea { id: back; anchors.fill: parent; onClicked: window.goBack() }
+            RemoteHit { remoteLabel: "返回"; id: back; anchors.fill: parent; onClicked: window.goBack() }
             MultiPointTouchArea {
                 anchors.fill: parent
                 mouseEnabled: false
@@ -394,12 +578,15 @@ PanelWindow {
 
     DesktopMenu {
         id: desktopMenu
+        objectName: "desktopMenu"
         anchors.fill: parent
         z: 140
         topInset: topBar.height
         currentPage: window.page
         apps: window.apps
         typeface: window.menuFont
+        showSelection: window.showSelection
+        selectionColor: window.selectionColor
         onClosePage: function(index) {
             if (index === 23) window.endBackgroundVoice()
             else if (window.page === index) window.goBack()
@@ -513,7 +700,7 @@ PanelWindow {
                         height: 22; color: "#aa122435"
                         Text { anchors.centerIn: parent; color: "white"; text: modelData.name; font.family: window.menuFont }
                     }
-                    MouseArea { anchors.fill: parent; onClicked: wallpapers.apply(wallpaperMenu.boot, modelData.name) }
+                    RemoteHit { remoteLabel: modelData.name; anchors.fill: parent; onClicked: wallpapers.apply(wallpaperMenu.boot, modelData.name) }
                 }
         }
         Row {
@@ -555,27 +742,35 @@ PanelWindow {
 
     Flickable {
         id: shortcuts
+        objectName: "desktopShortcuts"
         visible: window.page < 0
         anchors { top: topBar.bottom; bottom: parent.bottom; left: parent.left; right: parent.right; margins: 30 }
         contentHeight: shortcutGrid.height
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        onVisibleChanged: { if (visible) contentY = 0 }
+        onVisibleChanged: { if (visible) Qt.callLater(window.revealShortcut) }
 
         Grid {
             id: shortcutGrid
             columns: Math.max(1, Math.floor((shortcuts.width + spacing) / (168 + spacing)))
             spacing: 16
+            onColumnsChanged: Qt.callLater(window.revealShortcut)
 
             Repeater {
+                id: shortcutTiles
                 model: window.desktopEntries
                 delegate: Rectangle {
                     objectName: modelData.apps === undefined ? "homeTile" + modelData.page : "desktopGroup" + index
                     width: 168
                     height: 126
                     radius: 13
-                    color: tileTouch.pressed ? "#304c61" : "#1c2d3b"
-                    border.color: "#31485a"
+                    readonly property int remoteTileIndex: index
+                    readonly property string remoteLabel: modelData.title
+                    function remoteActivate() { window.activateShortcut(index, true) }
+                    readonly property bool selected: window.showSelection && !controls.scope && !desktopMenu.visible && index === window.shortcutSelection
+                    color: tileTouch.pressed || selected ? "#304c61" : "#1c2d3b"
+                    border.width: selected ? 4 : 1
+                    border.color: selected ? window.selectionColor : "#31485a"
 
                     Canvas {
                         id: icon
@@ -595,6 +790,15 @@ PanelWindow {
                                 ctx.moveTo(8, 22); ctx.lineTo(8, 60); ctx.lineTo(68, 60)
                                 ctx.lineTo(68, 27); ctx.lineTo(37, 27); ctx.lineTo(30, 17)
                                 ctx.lineTo(8, 17); ctx.closePath()
+                                ctx.stroke()
+                            } else if (modelData.page === 38) {
+                                ctx.strokeRect(24, 16, 28, 46)
+                                for (var row = 0; row < 3; row++) {
+                                    for (var col = 0; col < 3; col++)
+                                        ctx.fillRect(29 + col * 7, 24 + row * 7, 4, 4)
+                                }
+                                ctx.beginPath()
+                                ctx.arc(38, 50, 4, 0, 2 * Math.PI)
                                 ctx.stroke()
                             } else if (modelData.page === 34) {
                                 ctx.strokeRect(5,26,66,24); ctx.beginPath(); ctx.arc(38,38,8,0,2*Math.PI); ctx.stroke()
@@ -852,18 +1056,18 @@ PanelWindow {
                     MouseArea {
                         id: tileTouch
                         anchors.fill: parent
-                        onClicked: {
-                            if (modelData.apps === undefined)
-                                window.openPage(modelData.page)
-                            else
-                                window.folder = index
-                        }
+                        onClicked: window.activateShortcut(index, false)
                     }
                 }
             }
         }
     }
 
+    Loader {
+        active: window.page === 38
+        source: "InfraredPanel.qml"
+        anchors { top: topBar.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
+    }
     Loader {
         active: window.page === 32
         source: "WatchPanel.qml"
@@ -976,7 +1180,7 @@ PanelWindow {
                 visible: window.cameraStatus.indexOf("Retry") >= 0
                 width: 110; height: 46; radius: 9; color: "#293e51"
                 Text { anchors.centerIn: parent; text: "Retry"; color: "white"; font.pixelSize: 20 }
-                MouseArea { anchors.fill: parent; onClicked: preview.start() }
+                RemoteHit { remoteLabel: "重试"; anchors.fill: parent; onClicked: preview.start() }
             }
         }
     }
@@ -994,7 +1198,7 @@ PanelWindow {
             anchors.fill: parent
             anchors.margins: 24
             spacing: 16
-            Text { text: "Continuous servo"; color: "#f0f6fb"; font.pixelSize: 26; font.bold: true }
+            Text { text: "连续旋转舵机"; color: "#f0f6fb"; font.pixelSize: 26; font.bold: true }
             Text {
                 text: servoColor.state.servoStatus
                 color: "#54d3b2"; font.pixelSize: 28; font.bold: true
@@ -1002,7 +1206,7 @@ PanelWindow {
             Row {
                 spacing: 9
                 Repeater {
-                    model: ["↶  Reverse", "Stop", "Forward  ↷"]
+                    model: ["点动反转", "停止", "点动正转"]
                     PanelButton {
                         width: 125
                         label: modelData
@@ -1015,14 +1219,18 @@ PanelWindow {
                     }
                 }
             }
-            Text { text: "Tap to turn for 0.3 s"; color: "#aeccdf"; font.pixelSize: 18 }
+            Text { text: "点动转 0.3 秒。持续转动时，松开 OK 即停。"; color: "#aeccdf"; font.pixelSize: 18 }
             Row {
                 spacing: 9
                 Repeater {
-                    model: ["Hold reverse", "Hold forward"]
+                    model: ["按住反转", "按住正转"]
                     delegate: Rectangle {
                         width: 192; height: 53; radius: 9
-                        color: holdTouch.pressed ? "#3b5367" : "#293e51"
+                        property string remoteLabel: modelData
+                        property bool remoteHeld: false
+                        function remoteBegin() { remoteHeld = true; servoColor.hold(index === 0 ? -1 : 1) }
+                        function remoteEnd(cancelled) { remoteHeld = false; servoColor.stop_servo() }
+                        color: holdTouch.pressed || remoteHeld ? "#3b5367" : "#293e51"
                         Text {
                             anchors.centerIn: parent
                             text: modelData
@@ -1040,7 +1248,7 @@ PanelWindow {
                         }
                         Timer {
                             interval: 100
-                            running: servoPage.visible && holdTouch.pressed && holdTouch.containsMouse
+                            running: servoPage.visible && (parent.remoteHeld || (holdTouch.pressed && holdTouch.containsMouse))
                             repeat: true
                             onTriggered: servoColor.renew_hold()
                         }
@@ -1098,7 +1306,7 @@ PanelWindow {
                 spacing: 14
                 PanelButton {
                     width: 160
-                    label: servoColor.state.ledOn ? "LED off" : "LED on"
+                    label: servoColor.state.ledOn ? "关闭补光灯" : "打开补光灯"
                     onTapped: servoColor.set_led(!servoColor.state.ledOn)
                 }
                 Rectangle {
@@ -1193,6 +1401,7 @@ PanelWindow {
     component PanelButton: Rectangle {
         id: panelButton
         property string label
+        property string remoteLabel: label === "+" ? "增加" : label === "−" ? "减少" : label
         signal tapped()
         height: 53; radius: 9
         color: touch.pressed ? "#3b5367" : "#293e51"
@@ -1241,8 +1450,26 @@ PanelWindow {
     component EmbeddedPlayer: LxView {
         id: player
         required property string application
+        property bool remotePointer: false
+        readonly property bool remoteModal: remotePointer
+        property real pointerX: .5
+        property real pointerY: .5
+        function remoteBack() { remotePointer = false }
+        function remoteKey(key) {
+            if (!remotePointer) return false
+            if (key === "OK") {
+                var point = Math.round(pointerX * 1023) + " " + Math.round(pointerY * 599)
+                eventInput("down", point); eventInput("up", point)
+            } else if (key === "←" || key === "→") {
+                pointerX = Math.max(0, Math.min(1, pointerX + (key === "→" ? .025 : -.025)))
+            } else {
+                pointerY = Math.max(0, Math.min(1, pointerY + (key === "↓" ? .04 : -.04)))
+            }
+            return true
+        }
         anchors { top: topBar.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
         onVisibleChanged: {
+            if (!visible) remotePointer = false
             if (visible) {
                 if (application === "bilibili") start(application)
                 if (running) foreground(true)
@@ -1254,12 +1481,22 @@ PanelWindow {
         Text { anchors.centerIn: parent; color: "white"; text: player.status; font.family: window.menuFont }
         MouseArea {
             anchors.fill: parent
+            readonly property string remoteLabel: player.application === "music" ? "播放器画面" : "视频画面"
+            function remoteActivate() { player.remotePointer = true }
             function coords(x,y) { return Math.min(1023,Math.max(0,Math.floor(x*1024/width))) + " " + Math.min(599,Math.max(0,Math.floor(y*600/height))) }
             onPressed: player.eventInput("down",coords(mouse.x,mouse.y))
             onReleased: player.eventInput("up",coords(mouse.x,mouse.y))
             onCanceled: player.eventInput("up",coords(mouseX,mouseY))
             onWheel: player.eventInput("wheel",wheel.angleDelta.y>0?"4":"5")
         }
+        Rectangle {
+            visible: player.remotePointer
+            x: player.pointerX * (parent.width - 1) - width / 2
+            y: player.pointerY * (parent.height - 1) - height / 2
+            width: 17; height: 17; radius: 9; color: "#90304050"; border.color: window.selectionColor; border.width: 3
+        }
+        Text { visible: player.remotePointer; anchors { left: parent.left; bottom: parent.bottom; margins: 8 }
+            color: "white"; style: Text.Outline; styleColor: "#152330"; text: "方向键移动光标　OK 点击　# 退出光标"; font.pixelSize: 17 }
         Keys.onPressed: {
             if (event.key === Qt.Key_Backspace) player.eventInput("key","BackSpace")
             else if (event.key === Qt.Key_Return) player.eventInput("key","Return")
@@ -1275,7 +1512,7 @@ PanelWindow {
         anchors { right: topBar.right; top: topBar.bottom; margins: 8 }
         width: 125; height: 38; radius: 6; color: "#284454"
         Text { anchors.centerIn: parent; text: "输入歌名"; color: "white"; font.family: window.menuFont }
-        MouseArea { anchors.fill: parent; onClicked: { lxSearch.visible=true; lxQuery.forceActiveFocus(); Qt.inputMethod.show() } }
+        RemoteHit { remoteLabel: "输入歌名"; anchors.fill: parent; onClicked: { lxSearch.visible=true; lxQuery.forceActiveFocus(); Qt.inputMethod.show() } }
     }
     Rectangle {
         id: lxSearch
@@ -1291,7 +1528,7 @@ PanelWindow {
             lx.forceActiveFocus()
             lx.eventInput("search",encodeURIComponent(term.trim()))
         }
-        TextInput { id: lxQuery; x: 18; y: 12; width: 430; height: 42; color: "white"; font.pixelSize: 23; clip:true
+        TextInput { id: lxQuery; property string remoteLabel: "输入歌名"; x: 18; y: 12; width: 430; height: 42; color: "white"; font.pixelSize: 23; clip:true
             font.family: window.menuFont; verticalAlignment: TextInput.AlignVCenter
             onAccepted: lxSearch.search(text)
         }
@@ -1326,6 +1563,7 @@ PanelWindow {
             anchors { right: parent.right; top: parent.top; margins: 6 }
             spacing: 8
             PanelButton {
+                remoteLabel: ""
                 width: 172; height: 38
                 label: boardAdmin.state.sessionEnabled ? "管理员模式：开" : "开启管理员模式"
                 onTapped: if (!remoteDesktop.webPointer) boardAdmin.set_session_enabled(!boardAdmin.state.sessionEnabled)
@@ -1390,7 +1628,8 @@ PanelWindow {
                         text: modelData > 0 ? "+" : "−"
                         color: "white"; font.pixelSize: 30
                     }
-                    MouseArea {
+                    RemoteHit {
+                        remoteLabel: modelData < 0 ? "降低亮度" : "提高亮度"
                         id: adjustment
                         anchors.fill: parent
                         onClicked: screenSettings.changeBrightness(modelData)
@@ -1405,9 +1644,16 @@ PanelWindow {
         anchors.centerIn: parent
         spacing: 20
         Repeater {
-            model: [24, 26]
+            id: musicTiles
+            model: window.musicPages
             Rectangle {
-                width: 180; height: 138; radius: 13; color: musicHit.pressed ? "#304c61" : "#1c2d3b"
+                readonly property int remoteTileIndex: index
+                readonly property string remoteLabel: window.apps[modelData].title
+                function remoteActivate() { window.activateMusicTile(index, true) }
+                readonly property bool selected: window.showSelection && !controls.scope && !desktopMenu.visible && index === window.musicSelection
+                width: 180; height: 138; radius: 13; color: musicHit.pressed || selected ? "#304c61" : "#1c2d3b"
+                border.width: selected ? 4 : 0
+                border.color: window.selectionColor
                 Canvas {
                     width: 60; height: 55; anchors.horizontalCenter: parent.horizontalCenter; y: 18
                     onPaint: {
@@ -1423,7 +1669,7 @@ PanelWindow {
                     }
                 }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; y: 89; text: window.apps[modelData].title; font.family: window.menuFont; font.pixelSize: 22; color: "white" }
-                MouseArea { id: musicHit; anchors.fill: parent; onClicked: window.openPage(modelData) }
+                MouseArea { id: musicHit; anchors.fill: parent; onClicked: window.activateMusicTile(index, false) }
             }
         }
     }
@@ -1441,7 +1687,7 @@ PanelWindow {
                     text: modelData
                     color: "#f0f6fb"; font.pixelSize: 22
                 }
-                MouseArea { id: track; anchors.fill: parent; onClicked: musicPlayer.play(index) }
+                RemoteHit { remoteLabel: modelData; id: track; anchors.fill: parent; onClicked: musicPlayer.play(index) }
             }
         }
         Text {
@@ -1454,7 +1700,7 @@ PanelWindow {
             width: 110; height: 52; radius: 10
             color: stopMusic.pressed ? "#3b5367" : "#293e51"
             Text { anchors.centerIn: parent; text: "Stop"; color: "white"; font.pixelSize: 20 }
-            MouseArea { id: stopMusic; anchors.fill: parent; onClicked: musicPlayer.stop() }
+            RemoteHit { remoteLabel: "停止"; id: stopMusic; anchors.fill: parent; onClicked: musicPlayer.stop() }
         }
     }
 }

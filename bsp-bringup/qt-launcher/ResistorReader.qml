@@ -28,7 +28,7 @@ Column {
         Rectangle {
             width: 205; height: 54; radius: 8; color: "#2d495a"
             Text { anchors.centerIn: parent; color: "white"; text: five ? "五色环 · 切换为四环" : "四色环 · 切换为五环"; font.pixelSize: 17 }
-            MouseArea { anchors.fill: parent; onClicked: { five = !five; selected=0; bands=five ? [1,0,0,1,1] : [1,0,2,10] } }
+            RemoteHit { remoteLabel: five ? "切换为四环" : "切换为五环"; anchors.fill: parent; onClicked: { five = !five; selected=0; bands=five ? [1,0,0,1,1] : [1,0,2,10] } }
         }
         Text { anchors.verticalCenter: parent.verticalCenter; text: reader.result(); color: "#ffcf86"; font.pixelSize: 32 }
     }
@@ -38,7 +38,7 @@ Column {
             Rectangle { width: 132; height: 74; radius: 8; color: "#203441"; border.width: 2; border.color: selected === index ? "#e9bd7b" : "#304a58"
                 Rectangle { x: 8; y: 10; width: 21; height: 54; radius: 4; color: inks[bands[index]] }
                 Text { x: 39; anchors.verticalCenter: parent.verticalCenter; text: (index < digits ? "第 "+(index+1)+" 位" : index === digits ? "倍率" : "误差")+"\n"+names[bands[index]]; color: "white"; font.pixelSize: 16 }
-                MouseArea { anchors.fill: parent; onClicked: selected = index }
+                RemoteHit { remoteLabel: (index < digits ? "第" + (index+1) + "位" : index === digits ? "倍率" : "误差") + names[bands[index]]; anchors.fill: parent; onClicked: selected = index }
             }
         }
     }
@@ -47,7 +47,7 @@ Column {
             Rectangle { width: 104; height: 48; radius: 7; color: "#263b49"; enabled: reader.allowed(index); opacity: enabled ? 1 : 0.3
                 Rectangle { x: 13; anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24; radius: 12; color: inks[index] }
                 Text { x: 49; anchors.verticalCenter: parent.verticalCenter; text: modelData; color: "white"; font.pixelSize: 18 }
-                MouseArea { anchors.fill: parent; onClicked: { var b=bands.slice(); b[selected]=index; bands=b } }
+                RemoteHit { remoteLabel: modelData; anchors.fill: parent; onClicked: { var b=bands.slice(); b[selected]=index; bands=b } }
             }
         }
     }

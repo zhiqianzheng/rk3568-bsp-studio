@@ -1,12 +1,14 @@
 """用现有小雅模型在开发机生成外设播报词库。参数为模型目录。"""
 from pathlib import Path
 import sys
+import tempfile
 import zipfile
 import numpy as np
 import sherpa_onnx as so
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sensor_speech import BANK, INTRO, RATE, spoken, tokens
+from speech_onset import mark_sentences, write_lexicon
 
 examples = list(INTRO) + [
     "当前温度23度，相对湿度百分之45。六轴模块测到的合加速度约为1.03倍重力，角速度约每秒23度。",
@@ -34,16 +36,20 @@ common += [f"角速度约为每秒{n}度。" for n in range(16)]
 common += [f"音量百分之{n}。" for n in range(0, 101, 5)]
 vocab.update(map(spoken, common))
 model = Path(sys.argv[1])
+lexicon_dir = tempfile.TemporaryDirectory()
+lexicon = Path(lexicon_dir.name) / "lexicon.txt"
+write_lexicon(model/"lexicon.txt", lexicon)
 vits = so.OfflineTtsVitsModelConfig(model=str(next(model.glob("*.onnx"))),
-                                   lexicon=str(model/"lexicon.txt"), tokens=str(model/"tokens.txt"))
+                                   lexicon=str(lexicon), tokens=str(model/"tokens.txt"))
 tts = so.OfflineTts(so.OfflineTtsConfig(model=so.OfflineTtsModelConfig(vits=vits,num_threads=2)))
 with zipfile.ZipFile(BANK.with_suffix(".tmp"), "w", compression=zipfile.ZIP_DEFLATED) as out:
     for word in sorted(vocab):
-        audio = tts.generate(word, speed=0.90 if word.startswith("加速度约为") else 0.93)
+        text = mark_sentences(word)
+        audio = tts.generate(text, speed=0.90 if word.startswith("加速度约为") else 0.93)
         assert audio.sample_rate == RATE, audio.sample_rate
         samples = np.asarray(audio.samples)
         if len(word) == 1:
-            candidates = [samples] + [np.asarray(tts.generate(word, speed=0.93).samples) for _ in range(5)]
+            candidates = [samples] + [np.asarray(tts.generate(text, speed=0.93).samples) for _ in range(5)]
             samples = max(candidates, key=lambda a: np.sum(a*a))
             peak = np.max(np.abs(samples))
             samples = samples * min(12, .32 / max(.001, peak))
@@ -53,3 +59,4 @@ with zipfile.ZipFile(BANK.with_suffix(".tmp"), "w", compression=zipfile.ZIP_DEFL
         samples = samples[:voiced[-1] + RATE // 25]
         out.writestr(word, (samples.clip(-1,1)*32767).astype("<i2").tobytes())
 BANK.with_suffix(".tmp").replace(BANK)
+lexicon_dir.cleanup()
