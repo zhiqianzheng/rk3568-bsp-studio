@@ -5,12 +5,21 @@ Item {
     id: panel
     property string typeface: Qt.application.font.family
 
+    function startWithViewport() {
+        var pw = preview.width > 0 ? preview.width : 685
+        var ph = preview.height > 0 ? preview.height : 504
+        var sc = Math.min(pw / 640, ph / 480)
+        var dw = 640 * sc, dh = 480 * sc
+        var pt = preview.mapToItem(null, (pw - dw) / 2, (ph - dh) / 2)
+        var ux = screenSettings.panelInverted ? (1.0 - pt.x / 1024.0) : (pt.x / 1024.0)
+        var uy = screenSettings.panelInverted ? (1.0 - pt.y / 600.0) : (pt.y / 600.0)
+        visionPipeline.startMode("pipeline", true, ux, uy, dw / 1024.0, dh / 600.0)
+        preview.start()
+    }
+
     Component.onCompleted: {
-        if (visible) {
-            if (!visionPipeline.running)
-                visionPipeline.start()
-            preview.start()
-        }
+        if (visible)
+            Qt.callLater(startWithViewport)
     }
 
     Component.onDestruction: {
@@ -20,9 +29,7 @@ Item {
 
     onVisibleChanged: {
         if (visible) {
-            if (!visionPipeline.running)
-                visionPipeline.start()
-            preview.start()
+            Qt.callLater(startWithViewport)
         } else {
             preview.stop()
             visionPipeline.stop()
@@ -100,8 +107,7 @@ Item {
                             preview.stop()
                             visionPipeline.stop()
                         } else {
-                            visionPipeline.start()
-                            preview.start()
+                            panel.startWithViewport()
                         }
                     }
                 }
@@ -191,8 +197,8 @@ Item {
                         font.family: panel.typeface
                         font.pixelSize: 12
                         elide: Text.ElideRight
-                        text: "推流: RTSP :8554 (" + (parent.m.rtsp_clients || 0)
-                              + ") · Web :8555 (" + (parent.m.http_clients || 0) + ")"
+                        text: "公网流: /rk3568/vision/ · RTSP:" + (parent.m.rtsp_clients || 0)
+                              + " Web:" + (parent.m.http_clients || 0)
                     }
                 }
             }

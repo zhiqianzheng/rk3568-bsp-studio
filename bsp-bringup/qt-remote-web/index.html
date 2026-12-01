@@ -7,11 +7,16 @@
 <style>
 :root{color-scheme:dark;font:16px system-ui,sans-serif;background:#101923;color:#eff7fc}
 body{margin:0}main{width:min(1080px,calc(100vw - 28px));margin:24px auto}
-header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:12px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:12px}
 h1{font-size:22px;margin:0 auto 0 0}p{color:#aec4d3}form{margin:15vh auto;max-width:340px}
-label{display:grid;gap:10px;color:#d3e4ef}input,button{font:inherit;border:1px solid #51758a;border-radius:7px;padding:9px 13px;color:#eff7fc;background:#244459}
+label{display:grid;gap:10px;color:#d3e4ef}
+input,button,a.btn{font:inherit;border:1px solid #51758a;border-radius:7px;padding:9px 13px;color:#eff7fc;background:#244459;text-decoration:none;cursor:pointer}
+a.btn.accent{background:#1f645b;border-color:#49b8a5}
 form input{width:100%;box-sizing:border-box}form button{margin-top:12px}
-img{display:block;width:100%;height:auto;aspect-ratio:1024/600;background:#182c39;border-radius:8px;touch-action:none;user-select:none;-webkit-user-drag:none}
+.stage{position:relative;width:100%;aspect-ratio:1024/600;background:#182c39;border-radius:8px;overflow:hidden}
+#screen{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-drag:none}
+#hwVideo{position:absolute;object-fit:contain;background:#000;pointer-events:none;z-index:2}
+#hwOverlay{position:absolute;pointer-events:none;z-index:3}
 [hidden]{display:none!important}#status{font-size:14px;color:#9dd9c3}
 </style>
 <script defer src="/rk3568/viewer.js"></script>
@@ -21,8 +26,18 @@ img{display:block;width:100%;height:auto;aspect-ratio:1024/600;background:#182c3
 <label>访问码<input id="password" type="password" autocomplete="current-password" maxlength="128" required></label>
 <button>登录</button><p id="loginStatus" role="status"></p></form>
 <section id="desktop" hidden>
-<header><h1>郑智乾的RK3568 BSP开发</h1><span id="status" role="status"></span><button id="expand">全屏</button><button id="logout">退出</button></header>
-<img id="screen" draggable="false" alt="开发板 Qt 实时画面">
+<header>
+  <h1>郑智乾的RK3568 BSP开发</h1>
+  <span id="status" role="status"></span>
+  <a id="visionLink" class="btn accent" href="/rk3568/vision/" target="_blank" rel="noopener">H.264 实时流</a>
+  <button id="expand">全屏</button>
+  <button id="logout">退出</button>
+</header>
+<div class="stage">
+  <img id="screen" draggable="false" alt="开发板 Qt 实时画面">
+  <video id="hwVideo" autoplay muted playsinline hidden></video>
+  <canvas id="hwOverlay" hidden></canvas>
+</div>
 </section>
 </main></body>
 </html>

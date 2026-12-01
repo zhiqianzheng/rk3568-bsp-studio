@@ -48,6 +48,9 @@ class VisionShmPreview(QQuickPaintedItem):
         self._image = QImage()
         self.update()
 
+    def shutdown(self):
+        self.stop()
+
     def _close_shm(self):
         if self._mm is not None:
             try:
@@ -171,6 +174,12 @@ class VisionPipeline(QObject):
     def detections(self):
         return self._detections
 
+    @pyqtProperty(str, notify=changed)
+    def detectionSummary(self):
+        if not self._detections:
+            return "未检测到目标"
+        return "\n".join(d.get("label", "") for d in self._detections)
+
     @pyqtProperty("QStringList", notify=changed)
     def clips(self):
         return self._clips
@@ -190,7 +199,13 @@ class VisionPipeline(QObject):
 
     @pyqtSlot()
     def start(self):
+        self.startMode("pipeline", True, 0.3262, 0.1400, 0.6563, 0.8400)
+
+    @pyqtSlot(str, bool, float, float, float, float)
+    def startMode(self, mode, npu_enabled, x, y, w, h):
         if self._proc.state() != QProcess.NotRunning:
+            self._proc.write(f"SET_NPU {1 if npu_enabled else 0}\n".encode())
+            self._proc.write(f"VIEWPORT {x:.4f} {y:.4f} {w:.4f} {h:.4f} {mode}\n".encode())
             return
         if not PIPELINE_BIN.is_file():
             self._status = "未找到硬件管线程序"
@@ -208,9 +223,17 @@ class VisionPipeline(QObject):
         self._stderr_tail = ""
         self._detections = []
         self._running = True
-        self._status = "正在启动零拷贝管线 (RGA2 + RKNN + MPP)…"
+        self._status = "正在启动零拷贝管线 (RGA2 + RKNN + MPP)…" if npu_enabled else "正在启动硬件摄像头管线 (RGA2 + MPP H.264)…"
         self.changed.emit()
-        self._proc.start(str(PIPELINE_BIN), ["--rtsp-port", "8554", "--http-port", "8555"])
+        args = [
+            "--rtsp-port", "8554",
+            "--http-port", "8555",
+            "--mode", mode or "pipeline",
+            "--viewport", f"{x:.4f},{y:.4f},{w:.4f},{h:.4f}",
+        ]
+        if not npu_enabled:
+            args.append("--no-npu")
+        self._proc.start(str(PIPELINE_BIN), args)
 
     @pyqtSlot()
     def stop(self):

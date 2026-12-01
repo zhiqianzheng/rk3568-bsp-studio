@@ -393,10 +393,21 @@ PanelWindow {
         if (index === 24) lx.start("music")
         page = index
         console.log("Launcher page", page)
-        if (leavingCamera)
+        if (leavingCamera) {
             preview.stop()
-        if (page === 0)
+            visionPipeline.stop()
+        }
+        if (page === 0) {
+            var cw = preview.width > 0 ? preview.width : 1024
+            var ch = preview.height > 0 ? preview.height : 528
+            var sc = Math.min(cw / 640, ch / 480)
+            var dw = 640 * sc, dh = 480 * sc
+            var pt = preview.mapToItem(null, (cw - dw) / 2, (ch - dh) / 2)
+            var ux = screenSettings.panelInverted ? (1.0 - pt.x / window.width) : (pt.x / window.width)
+            var uy = screenSettings.panelInverted ? (1.0 - pt.y / window.height) : (pt.y / window.height)
+            visionPipeline.startMode("camera", false, ux, uy, dw / window.width, dh / window.height)
             preview.start()
+        }
     }
 
     function goBack() {
@@ -1180,22 +1191,27 @@ PanelWindow {
         anchors.bottom: parent.bottom
         color: "#080e14"
         visible: window.page === 0
-        CameraPreview {
+        VisionShmPreview {
             id: preview
             objectName: "cameraPreview"
             anchors.fill: parent
-            onStatusChanged: function(message) { window.cameraStatus = message }
         }
-        Column {
-            visible: window.cameraStatus !== ""
-            anchors.centerIn: parent
-            spacing: 18
-            Text { text: window.cameraStatus; color: "white"; font.pixelSize: 22 }
-            Rectangle {
-                visible: window.cameraStatus.indexOf("Retry") >= 0
-                width: 110; height: 46; radius: 9; color: "#293e51"
-                Text { anchors.centerIn: parent; text: "Retry"; color: "white"; font.pixelSize: 20 }
-                RemoteHit { remoteLabel: "重试"; anchors.fill: parent; onClicked: preview.start() }
+        Rectangle {
+            anchors { top: parent.top; left: parent.left; margins: 12 }
+            width: camHud.implicitWidth + 18
+            height: 30
+            radius: 6
+            color: "#bb0c1924"
+            border.color: "#386075"
+            Text {
+                id: camHud
+                anchors.centerIn: parent
+                text: "RGA2 + MPP H.264 · " + (visionPipeline.metrics.cap_fps || 0).toFixed(1)
+                      + " FPS · " + (visionPipeline.metrics.width || 1280) + "×" + (visionPipeline.metrics.height || 960)
+                      + " · " + Math.round(visionPipeline.metrics.bitrate_kbps || 0) + " kbps"
+                color: "#8ff2dc"
+                font.family: window.menuFont
+                font.pixelSize: 14
             }
         }
     }

@@ -451,7 +451,10 @@ int main(int argc, char** argv) {
     int http_port = 8555;
     bool enable_stream = true;
     bool auto_trigger_init = false;
+    bool npu_init = true;
     float conf_thresh = 0.30f;
+    std::string mode_init = "pipeline";
+    double vp_x = 0.3262, vp_y = 0.1400, vp_w = 0.6563, vp_h = 0.8400;
 
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
@@ -463,7 +466,12 @@ int main(int argc, char** argv) {
         else if (a == "--rtsp-port" && i + 1 < argc) rtsp_port = std::atoi(argv[++i]);
         else if (a == "--http-port" && i + 1 < argc) http_port = std::atoi(argv[++i]);
         else if (a == "--no-stream") enable_stream = false;
+        else if (a == "--no-npu") npu_init = false;
         else if (a == "--auto-trigger") auto_trigger_init = true;
+        else if (a == "--mode" && i + 1 < argc) mode_init = argv[++i];
+        else if (a == "--viewport" && i + 1 < argc) {
+            std::sscanf(argv[++i], "%lf,%lf,%lf,%lf", &vp_x, &vp_y, &vp_w, &vp_h);
+        }
         else if (a == "--conf" && i + 1 < argc) conf_thresh = static_cast<float>(std::atof(argv[++i]));
     }
 
@@ -733,6 +741,9 @@ int main(int argc, char** argv) {
     std::mutex state_mu;
     std::vector<vision::Detection> latest_dets;
     std::atomic<bool> auto_trigger{auto_trigger_init};
+    std::atomic<bool> npu_enabled{npu_init};
+    std::string active_mode = mode_init;
+    double active_vp[4] = {vp_x, vp_y, vp_w, vp_h};
     uint64_t last_auto_trigger_us = 0;
 
     std::atomic<double> m_cap_fps{0.0};
@@ -757,13 +768,21 @@ int main(int argc, char** argv) {
         auto rs = ring.stats();
         auto clips = list_clips(clip_dir);
         std::vector<vision::Detection> dets;
+        std::string cur_mode;
+        double cur_vp[4];
         {
             std::lock_guard<std::mutex> lk(state_mu);
             dets = latest_dets;
+            cur_mode = active_mode;
+            std::memcpy(cur_vp, active_vp, sizeof(cur_vp));
         }
         std::ostringstream os;
         os << std::fixed;
-        os << "{\"event\":\"status\""
+        os << "{\"event\":\"status\",\"active\":true"
+           << ",\"mode\":\"" << json_escape(cur_mode) << "\""
+           << ",\"npu_enabled\":" << (npu_enabled.load() ? "true" : "false")
+           << ",\"viewport\":{\"x\":" << std::setprecision(4) << cur_vp[0]
+           << ",\"y\":" << cur_vp[1] << ",\"w\":" << cur_vp[2] << ",\"h\":" << cur_vp[3] << "}"
            << ",\"width\":" << enc_w << ",\"height\":" << enc_h
            << ",\"cap_fps\":" << std::setprecision(1) << m_cap_fps.load()
            << ",\"npu_fps\":" << std::setprecision(1) << m_npu_fps.load()
@@ -898,6 +917,20 @@ int main(int argc, char** argv) {
                 auto_trigger = true;
             } else if (line == "AUTO_TRIGGER 0") {
                 auto_trigger = false;
+            } else if (line == "SET_NPU 1") {
+                npu_enabled = true;
+            } else if (line == "SET_NPU 0") {
+                npu_enabled = false;
+                std::lock_guard<std::mutex> lk(state_mu);
+                latest_dets.clear();
+            } else if (line.rfind("VIEWPORT ", 0) == 0) {
+                double x = 0, y = 0, w = 0, h = 0;
+                char mbuf[32] = "pipeline";
+                if (std::sscanf(line.c_str() + 9, "%lf %lf %lf %lf %31s", &x, &y, &w, &h, mbuf) >= 4) {
+                    std::lock_guard<std::mutex> lk(state_mu);
+                    active_vp[0] = x; active_vp[1] = y; active_vp[2] = w; active_vp[3] = h;
+                    active_mode = mbuf;
+                }
             } else if (line == "FORCE_IDR") {
                 mpp.request_idr();
             }
@@ -984,7 +1017,7 @@ int main(int argc, char** argv) {
         }
 
         // Branch B: RGA2 hardware NV12 -> RGB888 letterbox directly into RKNN DRM-GEM DMA-BUF fd (ZERO-COPY!)
-        {
+        if (npu_enabled.load()) {
             int target_slot = -1;
             {
                 std::lock_guard<std::mutex> lk(npu_mu);

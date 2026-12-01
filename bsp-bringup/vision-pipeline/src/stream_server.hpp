@@ -454,37 +454,43 @@ private:
 <title>RK3568 零拷贝硬件视觉管线</title>
 <style>
 body{margin:0;background:#0d1720;color:#eaf2f8;font-family:system-ui,sans-serif;padding:16px}
-.wrap{max-width:1020px;margin:0 auto}
-h2{margin:0 0 12px;font-weight:600;color:#7ee0d4}
+.wrap{max-width:1060px;margin:0 auto}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:12px}
+h2{margin:0 auto 0 0;font-weight:600;color:#7ee0d4;font-size:20px}
 .grid{display:grid;grid-template-columns:2fr 1fr;gap:14px}
 @media(max-width:760px){.grid{grid-template-columns:1fr}}
 .card{background:#162533;border:1px solid #2b4257;border-radius:10px;padding:12px}
-video{width:100%;background:#000;border-radius:8px;display:block}
-button{background:#23756a;color:#fff;border:none;border-radius:7px;padding:10px 14px;font-size:14px;cursor:pointer;width:100%;margin-top:8px}
-button:hover{background:#2c9284}
+.stage{position:relative;width:100%;background:#000;border-radius:8px;overflow:hidden}
+video{width:100%;display:block;background:#000}
+canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+button,a.btn{background:#23756a;color:#fff;border:none;border-radius:7px;padding:9px 14px;font-size:14px;cursor:pointer;text-decoration:none;display:inline-block;text-align:center}
+button:hover,a.btn:hover{background:#2c9284}
+.full{width:100%;box-sizing:border-box;margin-top:8px}
 pre{font-size:13px;line-height:1.5;white-space:pre-wrap;color:#b8d7e8;margin:6px 0}
 a{color:#7ee0d4}
 </style></head><body><div class="wrap">
-<h2>RK3568 零拷贝硬件视觉管线 · H.264 实时流</h2>
+<div class="top"><h2>RK3568 零拷贝硬件视觉管线 · H.264 实时流</h2><a class="btn" href="../">返回远程桌面</a></div>
 <div class="grid">
   <div class="card">
-    <video id="v" autoplay muted playsinline controls></video>
+    <div class="stage"><video id="v" autoplay muted playsinline controls></video><canvas id="ov"></canvas></div>
     <div id="info" style="font-size:13px;color:#8eb7cc;margin-top:8px">正在连接 MPP H.264 fMP4 实时流…</div>
   </div>
   <div class="card">
     <div style="font-weight:600">实时遥测与检测</div>
     <pre id="stats">loading...</pre>
-    <button onclick="trig()">触发取证录像 (存 SD 卡 MP4)</button>
+    <button id="trigBtn" class="full">触发取证录像 (存 SD 卡 MP4)</button>
     <div id="trigmsg" style="font-size:12px;color:#7ee0d4;margin-top:6px"></div>
     <div style="font-weight:600;margin-top:12px">SD 卡取证录像</div>
     <div id="clips" style="font-size:13px;margin-top:6px"></div>
   </div>
 </div></div>
 <script>
-const v=document.getElementById('v');
+const v=document.getElementById('v'), ov=document.getElementById('ov'), ctx=ov.getContext('2d');
 async function startMSE(){
-  if(!window.MediaSource){document.getElementById('info').textContent='浏览器不支持 MSE，请用 VLC 打开 rtsp://'+location.hostname+':8554/live';return;}
-  const ms=new MediaSource(); v.src=URL.createObjectURL(ms);
+  const MS=window.ManagedMediaSource||window.MediaSource;
+  if(!MS){document.getElementById('info').textContent='当前浏览器不支持 MSE/ManagedMediaSource';return;}
+  if(window.ManagedMediaSource) v.disableRemotePlayback=true;
+  const ms=new MS(); v.src=URL.createObjectURL(ms);
   ms.addEventListener('sourceopen', async ()=>{
     const mime='video/mp4; codecs="avc1.64001f"';
     const sb=ms.addSourceBuffer(mime);
@@ -492,37 +498,55 @@ async function startMSE(){
     const pump=()=>{if(busy||!q.length||sb.updating)return; busy=true; try{sb.appendBuffer(q.shift());}catch(e){busy=false;}};
     sb.addEventListener('updateend',()=>{
       busy=false;
-      if(v.buffered.length){const end=v.buffered.end(v.buffered.length-1); if(end-v.currentTime>0.8)v.currentTime=end-0.15;}
+      if(v.buffered.length){const end=v.buffered.end(v.buffered.length-1); if(end-v.currentTime>0.45)v.currentTime=end-0.08;}
       pump();
     });
-    const resp=await fetch('/stream.mp4');
+    const resp=await fetch('./stream.mp4',{cache:'no-store'});
+    if(!resp.ok){document.getElementById('info').textContent='管线未启动：请先在远程桌面打开摄像头、AI 模型或硬件视觉管线';return;}
     const reader=resp.body.getReader();
-    document.getElementById('info').textContent='已连接 RK3568 MPP 硬件 H.264 实时流 (MSE)';
+    document.getElementById('info').textContent='已连接 RK3568 MPP 硬件 H.264 低延迟实时流';
     while(true){const {done,value}=await reader.read(); if(done)break; q.push(value); pump();}
   });
 }
 startMSE();
-async function trig(){
-  const r=await fetch('/trigger',{method:'POST'});
+document.getElementById('trigBtn').onclick=async ()=>{
+  const r=await fetch('./trigger',{method:'POST'});
   document.getElementById('trigmsg').textContent=r.ok?'已触发：前10s+后5s 将写入 SD 卡 MP4':'触发失败或正在录制后段';
+};
+function drawBoxes(dets){
+  const w=ov.clientWidth||640, h=ov.clientHeight||480;
+  if(ov.width!==w||ov.height!==h){ov.width=w;ov.height=h;}
+  ctx.clearRect(0,0,w,h);
+  ctx.lineWidth=2; ctx.font='14px system-ui,sans-serif';
+  for(const d of (dets||[])){
+    const x=d.x*w, y=d.y*h, bw=d.w*w, bh=d.h*h;
+    ctx.strokeStyle='#4bf2be'; ctx.strokeRect(x,y,bw,bh);
+    const lbl=(d.label||'')+' '+Math.round((d.score||0)*100)+'%';
+    const tw=ctx.measureText(lbl).width+10;
+    ctx.fillStyle='rgba(14,38,32,0.85)'; ctx.fillRect(x,Math.max(0,y-20),tw,20);
+    ctx.fillStyle='#f0fff9'; ctx.fillText(lbl,x+5,Math.max(15,y-5));
+  }
 }
 async function poll(){
   try{
-    const s=await (await fetch('/status.json')).json();
+    const r=await fetch('./status.json',{cache:'no-store'});
+    if(!r.ok){document.getElementById('stats').textContent='硬件视觉管线当前未运行\n请在远程桌面打开「摄像头」「AI 模型」或「硬件视觉管线」';drawBoxes([]);return;}
+    const s=await r.json();
+    if(s.active===false){document.getElementById('stats').textContent='硬件视觉管线当前未运行';drawBoxes([]);return;}
+    drawBoxes(s.detections);
     document.getElementById('stats').textContent=
-      `采集: ${s.cap_fps.toFixed(1)} FPS (${s.width}x${s.height})\n`+
-      `NPU 推理: ${s.npu_ms.toFixed(1)} ms (${s.npu_fps.toFixed(1)} FPS)\n`+
-      `RGA 预处理: ${s.rga_npu_ms.toFixed(2)} ms | 预览: ${s.rga_prev_ms.toFixed(2)} ms\n`+
+      `模式: ${s.mode||'pipeline'} | 采集: ${s.cap_fps.toFixed(1)} FPS (${s.width}x${s.height})\n`+
+      `NPU 推理: ${s.npu_enabled?(s.npu_ms.toFixed(1)+' ms ('+s.npu_fps.toFixed(1)+' FPS)'):'关闭(纯视频)'}\n`+
+      `RGA2: 预处理 ${s.rga_npu_ms.toFixed(2)} ms | 预览 ${s.rga_prev_ms.toFixed(2)} ms\n`+
       `MPP H.264: ${s.mpp_ms.toFixed(2)} ms (${s.bitrate_kbps.toFixed(0)} kbps)\n`+
       `环形缓冲: ${s.ring_sec.toFixed(1)} s (${(s.ring_bytes/1048576).toFixed(2)} MB)\n`+
-      `RTSP客户端: ${s.rtsp_clients} | Web客户端: ${s.http_clients}\n`+
       `目标: ${(s.detections||[]).map(d=>d.label+' '+Math.round(d.score*100)+'%').join(', ')||'无'}`;
     if(s.clips){
-      document.getElementById('clips').innerHTML=s.clips.slice(0,8).map(c=>`<div><a href="/clips/${c}" target="_blank">${c}</a></div>`).join('')||'暂无录像';
+      document.getElementById('clips').innerHTML=s.clips.slice(0,8).map(c=>`<div><a href="./clips/${encodeURIComponent(c)}" target="_blank">${c}</a></div>`).join('')||'暂无录像';
     }
   }catch(e){}
 }
-setInterval(poll, 800); poll();
+setInterval(poll, 400); poll();
 </script></body></html>)HTML";
     }
 

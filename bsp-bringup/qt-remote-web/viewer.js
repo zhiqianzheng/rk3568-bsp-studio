@@ -1,8 +1,13 @@
 const base = "/rk3568/";
 const element = (id) => document.getElementById(id);
 const screen = element("screen");
+const hwVideo = element("hwVideo");
+const hwOverlay = element("hwOverlay");
+const hwCtx = hwOverlay.getContext("2d");
 const client = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, "0")).join("");
 const touchViewer = matchMedia("(pointer: coarse)").matches && navigator.maxTouchPoints > 0;
+const MediaSourceCtor = window.ManagedMediaSource || window.MediaSource || null;
+
 let loggedIn = false;
 let frameReady = false;
 let image = "";
@@ -18,6 +23,150 @@ let inputFramePending = false;
 let retryStreamAt = 0;
 let retryStreamDelay = 10000;
 
+// Hardware H.264 MSE overlay state for Camera / YOLO / Hardware Vision Pipeline pages
+let visionActive = false;
+let visionStreaming = false;
+let visionStreamCtrl = null;
+let visionPollTimer = null;
+let visionStatusText = "";
+
+function stopVisionOverlay() {
+    visionActive = false;
+    visionStatusText = "";
+    if (visionStreamCtrl) {
+        visionStreamCtrl.abort();
+        visionStreamCtrl = null;
+    }
+    visionStreaming = false;
+    hwVideo.hidden = true;
+    hwOverlay.hidden = true;
+    hwVideo.removeAttribute("src");
+    hwVideo.load();
+    hwCtx.clearRect(0, 0, hwOverlay.width, hwOverlay.height);
+}
+
+function positionVisionOverlay(vp) {
+    if (!vp || !(vp.w > 0) || !(vp.h > 0)) return;
+    const style = (el) => {
+        el.style.left = (vp.x * 100).toFixed(3) + "%";
+        el.style.top = (vp.y * 100).toFixed(3) + "%";
+        el.style.width = (vp.w * 100).toFixed(3) + "%";
+        el.style.height = (vp.h * 100).toFixed(3) + "%";
+    };
+    style(hwVideo);
+    style(hwOverlay);
+    hwVideo.hidden = false;
+    hwOverlay.hidden = false;
+}
+
+function drawVisionBoxes(dets) {
+    const w = Math.max(1, Math.round(hwOverlay.clientWidth));
+    const h = Math.max(1, Math.round(hwOverlay.clientHeight));
+    if (hwOverlay.width !== w || hwOverlay.height !== h) {
+        hwOverlay.width = w;
+        hwOverlay.height = h;
+    }
+    hwCtx.clearRect(0, 0, w, h);
+    if (!dets || !dets.length) return;
+    hwCtx.lineWidth = 2;
+    hwCtx.font = "14px system-ui, sans-serif";
+    for (const d of dets) {
+        const x = d.x * w, y = d.y * h, bw = d.w * w, bh = d.h * h;
+        hwCtx.strokeStyle = "#4bf2be";
+        hwCtx.strokeRect(x, y, bw, bh);
+        const lbl = `${d.label || ""} ${Math.round((d.score || 0) * 100)}%`;
+        const tw = hwCtx.measureText(lbl).width + 10;
+        const ty = Math.max(0, y - 22);
+        hwCtx.fillStyle = "rgba(14, 38, 32, 0.85)";
+        hwCtx.fillRect(x, ty, tw, 20);
+        hwCtx.fillStyle = "#f0fff9";
+        hwCtx.fillText(lbl, x + 5, ty + 15);
+    }
+}
+
+async function startVisionStream() {
+    if (visionStreaming || !MediaSourceCtor) return;
+    visionStreaming = true;
+    visionStreamCtrl = new AbortController();
+    const { signal } = visionStreamCtrl;
+    if (window.ManagedMediaSource) hwVideo.disableRemotePlayback = true;
+    const ms = new MediaSourceCtor();
+    const url = URL.createObjectURL(ms);
+    hwVideo.src = url;
+    ms.addEventListener("sourceopen", async () => {
+        try {
+            const sb = ms.addSourceBuffer('video/mp4; codecs="avc1.64001f"');
+            const queue = [];
+            let busy = false;
+            const pump = () => {
+                if (busy || !queue.length || sb.updating) return;
+                busy = true;
+                try { sb.appendBuffer(queue.shift()); } catch (_) { busy = false; }
+            };
+            sb.addEventListener("updateend", () => {
+                busy = false;
+                if (hwVideo.buffered.length) {
+                    const end = hwVideo.buffered.end(hwVideo.buffered.length - 1);
+                    if (end - hwVideo.currentTime > 0.35) hwVideo.currentTime = end - 0.06;
+                    if (end - hwVideo.buffered.start(0) > 15 && !sb.updating) {
+                        try { sb.remove(0, end - 5); } catch (_) {}
+                    }
+                }
+                pump();
+            });
+            const resp = await fetch(base + "vision/stream.mp4", { cache: "no-store", signal });
+            if (!resp.ok || !resp.body) throw new Error("vision stream unavailable");
+            const reader = resp.body.getReader();
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                if (queue.length > 24) queue.splice(0, queue.length - 8);
+                queue.push(value);
+                pump();
+            }
+        } catch (_) {
+            // Gracefully fall back or retry on next status poll
+        } finally {
+            URL.revokeObjectURL(url);
+            visionStreaming = false;
+        }
+    }, { once: true });
+}
+
+async function pollVisionStatus() {
+    if (!loggedIn || document.hidden) return;
+    let nextDelay = 850;
+    try {
+        const resp = await fetch(base + "vision/status.json", { cache: "no-store" });
+        if (resp.status === 401) { show(false); return; }
+        if (resp.ok) {
+            const s = await resp.json();
+            if (s.active && s.viewport && MediaSourceCtor) {
+                const wasActive = visionActive;
+                visionActive = true;
+                if (!wasActive) feed?.abort();
+                positionVisionOverlay(s.viewport);
+                drawVisionBoxes(s.detections);
+                if (!visionStreaming) startVisionStream();
+                const npuPart = s.npu_enabled ? ` · NPU ${s.npu_ms.toFixed(1)} ms` : "";
+                visionStatusText = `H.264 硬编直出 · ${s.cap_fps.toFixed(1)} FPS (${s.width}×${s.height})${npuPart}`;
+                element("status").textContent = visionStatusText;
+                nextDelay = 260;
+            } else if (visionActive) {
+                stopVisionOverlay();
+                if (frameReady) element("status").textContent = "画面已连接";
+            }
+        }
+    } catch (_) {
+        if (visionActive) stopVisionOverlay();
+    } finally {
+        clearTimeout(visionPollTimer);
+        if (loggedIn && !document.hidden) {
+            visionPollTimer = setTimeout(pollVisionStatus, nextDelay);
+        }
+    }
+}
+
 function show(enabled) {
     loggedIn = enabled;
     element("login").hidden = enabled;
@@ -25,6 +174,8 @@ function show(enabled) {
     if (!enabled) {
         feed?.abort();
         clearTimeout(frameTimer);
+        clearTimeout(visionPollTimer);
+        stopVisionOverlay();
         frameEtag = "";
         inputFramePending = false;
         retryStreamAt = 0;
@@ -33,6 +184,8 @@ function show(enabled) {
         if (image) URL.revokeObjectURL(image);
         image = "";
         screen.removeAttribute("src");
+    } else {
+        pollVisionStatus();
     }
     updateFrame();
 }
@@ -69,7 +222,7 @@ function displayFrame(jpeg) {
     screen.src = image;
     if (previous) URL.revokeObjectURL(previous);
     frameReady = true;
-    element("status").textContent = "画面已连接";
+    element("status").textContent = visionActive && visionStatusText ? visionStatusText : "画面已连接";
 }
 
 async function streamFrames(signal) {
@@ -133,7 +286,8 @@ async function updateFrame() {
     inputFramePending = false;
     let delay = 0;
     try {
-        if (!touchViewer && performance.now() >= retryStreamAt) {
+        // When hardware H.264 video overlay is active, throttle background JPEG refreshes to save CPU/bandwidth.
+        if (!touchViewer && !visionActive && performance.now() >= retryStreamAt) {
             try {
                 frameEtag = "";
                 await streamFrames(signal);
@@ -145,7 +299,6 @@ async function updateFrame() {
                 retryStreamDelay = Math.min(60000, 2 * retryStreamDelay);
             }
         }
-        // Short responses also work when a phone or network buffers a long-lived stream.
         const headers = frameEtag ? {"If-None-Match": frameEtag} : {};
         const timeout = setTimeout(() => controller.abort(), 3200);
         try {
@@ -153,7 +306,7 @@ async function updateFrame() {
             if (response.status === 401) { show(false); return; }
             if (response.status === 304) {
                 frameReady = true;
-                element("status").textContent = "画面已连接";
+                element("status").textContent = visionActive && visionStatusText ? visionStatusText : "画面已连接";
             } else {
                 if (!response.ok) throw Error("Frame unavailable");
                 const image = await response.blob();
@@ -163,7 +316,11 @@ async function updateFrame() {
         } finally {
             clearTimeout(timeout);
         }
-        delay = touchViewer ? (performance.now() < fastFramesUntil ? 85 : 300) : 65;
+        if (visionActive) {
+            delay = performance.now() < fastFramesUntil ? 120 : 450;
+        } else {
+            delay = touchViewer ? (performance.now() < fastFramesUntil ? 85 : 300) : 65;
+        }
     } catch (_) {
         if (!signal.aborted) {
             frameReady = false;
@@ -182,7 +339,7 @@ function scheduleFrame(delay) {
 }
 
 function refreshAfterInput(event) {
-    if (!touchViewer || (event !== "up" && event !== "move" && event !== "wheel")) return;
+    if ((!touchViewer && !visionActive) || (event !== "up" && event !== "move" && event !== "wheel")) return;
     fastFramesUntil = performance.now() + 850;
     if (event === "move") return;
     inputFramePending = true;
@@ -193,7 +350,12 @@ document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
         release(null, "cancel");
         feed?.abort();
-    } else updateFrame();
+        clearTimeout(visionPollTimer);
+        stopVisionOverlay();
+    } else {
+        updateFrame();
+        if (loggedIn) pollVisionStatus();
+    }
 });
 
 function queuePointer(event, position) {

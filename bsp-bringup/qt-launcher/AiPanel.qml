@@ -7,6 +7,7 @@ Item {
     property int task: 0
     property int wavIndex: 0
     property bool live: false
+    readonly property bool useHardwareYolo: live && task === 0
     readonly property bool remoteModal: live
     function remoteBack() { stopLive() }
     property string cameraStatus: ""
@@ -27,8 +28,23 @@ Item {
         }
     }
 
+    function startHardwareYolo() {
+        var pw = hwPreview.width > 0 ? hwPreview.width : 770
+        var ph = hwPreview.height > 0 ? hwPreview.height : 496
+        var sc = Math.min(pw / 640, ph / 480)
+        var dw = 640 * sc, dh = 480 * sc
+        var pt = hwPreview.mapToItem(null, (pw - dw) / 2, (ph - dh) / 2)
+        var ux = screenSettings.panelInverted ? (1.0 - pt.x / 1024.0) : (pt.x / 1024.0)
+        var uy = screenSettings.panelInverted ? (1.0 - pt.y / 600.0) : (pt.y / 600.0)
+        visionPipeline.startMode("yolo", true, ux, uy, dw / 1024.0, dh / 600.0)
+        hwPreview.start()
+    }
+
     function stopLive() {
         live = false
+        hwPreview.stop()
+        if (visionPipeline.running)
+            visionPipeline.stop()
         camera.stop()
         aiRunner.cancel()
     }
@@ -53,10 +69,11 @@ Item {
 
     component DetectionOverlay: Item {
         id: overlay
+        property var boxesModel: aiRunner.detections
         clip: true
         Canvas {
             anchors.fill: parent
-            property var hands: aiRunner.detections
+            property var hands: overlay.boxesModel
             onHandsChanged: requestPaint()
             onPaint: {
                 var c=getContext("2d"); c.clearRect(0,0,width,height)
@@ -77,7 +94,7 @@ Item {
             }
         }
         Repeater {
-            model: aiRunner.detections
+            model: overlay.boxesModel
             delegate: Rectangle {
                 id: box
                 x: modelData.x * overlay.width
@@ -178,23 +195,32 @@ Item {
                         panel.stopLive()
                     } else {
                         panel.live = true
-                        aiRunner.runLive(panel.task)
-                        camera.start()
+                        if (panel.task === 0) {
+                            Qt.callLater(panel.startHardwareYolo)
+                        } else {
+                            aiRunner.runLive(panel.task)
+                            camera.start()
+                        }
                     }
                 }
             }
             Text {
                 width: parent.width
                 visible: panel.live
-                text: panel.cameraStatus || aiRunner.status
+                text: panel.useHardwareYolo
+                      ? ("零拷贝 RGA2+NPU · " + (visionPipeline.metrics.npu_ms || 0).toFixed(1)
+                         + " ms (" + (visionPipeline.metrics.npu_fps || 0).toFixed(1) + " FPS)\nMPP H.264 "
+                         + (visionPipeline.metrics.mpp_ms || 0).toFixed(1) + " ms")
+                      : (panel.cameraStatus || aiRunner.status)
                 color: "#79d4d5"
                 wrapMode: Text.Wrap
-                font.pixelSize: 17
+                font.family: panel.resultFont
+                font.pixelSize: 16
             }
             Text {
                 width: parent.width
                 visible: panel.live
-                text: aiRunner.output
+                text: panel.useHardwareYolo ? visionPipeline.detectionSummary : aiRunner.output
                 textFormat: Text.PlainText
                 color: "#f0f6fb"
                 wrapMode: Text.Wrap
@@ -310,10 +336,17 @@ Item {
         color: "#080e14"
         radius: 8
 
+        VisionShmPreview {
+            id: hwPreview
+            objectName: "aiHwLivePreview"
+            anchors.fill: parent
+            visible: panel.useHardwareYolo
+        }
         CameraPreview {
             id: camera
             objectName: "aiLivePreview"
             anchors.fill: parent
+            visible: !panel.useHardwareYolo
             fit: true
             onStatusChanged: function(message) {
                 panel.cameraStatus = message
@@ -323,7 +356,7 @@ Item {
         }
         Timer {
             interval: 10000
-            running: panel.live && panel.cameraStatus === "Starting camera…"
+            running: panel.live && !panel.useHardwareYolo && panel.cameraStatus === "Starting camera…"
             onTriggered: {
                 panel.cameraStatus = "No frames from camera."
                 camera.stop()
@@ -333,7 +366,7 @@ Item {
         Timer {
             interval: panel.task === 0 ? 80 : 120
             repeat: true
-            running: panel.live && aiRunner.busy
+            running: panel.live && !panel.useHardwareYolo && aiRunner.busy
             onTriggered: aiRunner.submitFrame(camera)
         }
         DetectionOverlay {
@@ -341,6 +374,7 @@ Item {
             property real frameScale: Math.min(parent.width / 640, parent.height / 480)
             width: 640 * frameScale
             height: 480 * frameScale
+            boxesModel: panel.useHardwareYolo ? visionPipeline.detections : aiRunner.detections
         }
     }
 }
