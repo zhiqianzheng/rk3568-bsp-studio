@@ -172,3 +172,44 @@
 	vref-supply = <&headset_adc_vref>;
 	status = "okay";
 };
+
+/* RK3568 2D 硬件图像引擎 (RGA2) 与 VPU/MPP 硬编解码管线。 */
+&rk_rga {
+	status = "okay";
+};
+
+&mpp_srv {
+	status = "okay";
+};
+
+&rkvenc {
+	status = "okay";
+};
+
+&rkvenc_mmu {
+	status = "okay";
+};
+
+&vepu {
+	status = "okay";
+};
+
+&vepu_mmu {
+	status = "okay";
+};
+
+&vdpu {
+	status = "okay";
+};
+
+&vdpu_mmu {
+	status = "okay";
+};
+
+&rkvdec {
+	status = "okay";
+};
+
+&rkvdec_mmu {
+	status = "okay";
+};

@@ -16,6 +16,7 @@ from PyQt5.QtWidgets import QApplication
 from bench_work import Workshop
 from desktop_controls import DesktopControls
 from ai_panel import AiRunner
+from vision_pipeline import VisionPipeline, VisionShmPreview
 from watch_panel import WatchPanel
 from ambient_sensor import AmbientSensor
 from voice_controls import VoiceControls
@@ -306,6 +307,7 @@ def main():
     signal_timer.timeout.connect(lambda: None)
     signal_timer.start(200)
     qmlRegisterType(CameraPreview, "Board", 1, 0, "CameraPreview")
+    qmlRegisterType(VisionShmPreview, "Board", 1, 0, "VisionShmPreview")
     qmlRegisterType(LxView, "Board", 1, 0, "LxView")
     qmlRegisterType(GameView, "Board", 1, 0, "GameView")
     engine = QQmlApplicationEngine()
@@ -371,6 +373,8 @@ def main():
     app.aboutToQuit.connect(codex_voice.shutdown)
     app.aboutToQuit.connect(servo_color.close_page)
     app.aboutToQuit.connect(ai_runner.shutdown)
+    vision_pipeline = VisionPipeline()
+    app.aboutToQuit.connect(vision_pipeline.shutdown)
     app.aboutToQuit.connect(wifi_settings.shutdown)
     app.aboutToQuit.connect(hotspot_settings.shutdown)
     app.aboutToQuit.connect(remote_desktop.close)
@@ -387,6 +391,7 @@ def main():
     engine.rootContext().setContextProperty("servoColor", servo_color)
     engine.rootContext().setContextProperty("ambientSensor", ambient_sensor)
     engine.rootContext().setContextProperty("aiRunner", ai_runner)
+    engine.rootContext().setContextProperty("visionPipeline", vision_pipeline)
     engine.rootContext().setContextProperty("boardInfo", board_info)
     engine.rootContext().setContextProperty("wifiSettings", wifi_settings)
     engine.rootContext().setContextProperty("hotspotSettings", hotspot_settings)

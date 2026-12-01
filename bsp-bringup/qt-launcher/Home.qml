@@ -118,10 +118,11 @@ PanelWindow {
         { title: "电阻选型台", accent: "#ffcf86", page: 35 },
         { title: "工序节拍台", accent: "#8fc6ee", page: 36 },
         { title: "日期与时间", accent: "#8fc6ee", page: 37 },
-        { title: "红外遥控", accent: "#ffb58c", page: 38 }
+        { title: "红外遥控", accent: "#ffb58c", page: 38 },
+        { title: "硬件视觉管线", accent: "#4de2c2", page: 39 }
     ]
     readonly property var folders: [
-        { title: "视觉与 AI", summary: "摄像头 · AI 模型", accent: "#54d3b2", apps: [0, 5] },
+        { title: "视觉与 AI", summary: "摄像头 · AI · 硬件管线", accent: "#54d3b2", apps: [0, 5, 39] },
         { title: "外设与环境", summary: "传感器 · 定位 · 打印", accent: "#f38a92", apps: [32, 38, 4, 7, 8, 11, 12, 13, 14, 15, 16, 17, 21, 22, 29, 30] },
         { title: "系统工具", summary: "网络 · 蓝牙 · 远程控制", accent: "#79adff", apps: [1, 2, 6, 9, 10, 19, 25, 33, 37] }
     ]
@@ -791,6 +792,14 @@ PanelWindow {
                                 ctx.lineTo(68, 27); ctx.lineTo(37, 27); ctx.lineTo(30, 17)
                                 ctx.lineTo(8, 17); ctx.closePath()
                                 ctx.stroke()
+                            } else if (modelData.page === 39) {
+                                ctx.strokeRect(10, 18, 28, 40)
+                                ctx.beginPath()
+                                ctx.arc(24, 38, 8, 0, 2 * Math.PI)
+                                ctx.moveTo(38, 28); ctx.lineTo(50, 28); ctx.lineTo(50, 22); ctx.lineTo(66, 22)
+                                ctx.moveTo(38, 38); ctx.lineTo(66, 38)
+                                ctx.moveTo(38, 48); ctx.lineTo(50, 48); ctx.lineTo(50, 54); ctx.lineTo(66, 54)
+                                ctx.stroke()
                             } else if (modelData.page === 38) {
                                 ctx.strokeRect(24, 16, 28, 46)
                                 for (var row = 0; row < 3; row++) {
@@ -1063,6 +1072,12 @@ PanelWindow {
         }
     }
 
+    Loader {
+        active: window.page === 39
+        source: "VisionPipelinePanel.qml"
+        onLoaded: item.typeface = window.menuFont
+        anchors { top: topBar.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
+    }
     Loader {
         active: window.page === 38
         source: "InfraredPanel.qml"

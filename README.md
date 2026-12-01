@@ -1,8 +1,8 @@
 # RK3568 BSP Studio · LubanCat 2N
 
-基于 **野火 LubanCat 2N（RK3568，V3R0）** 从零搭建的嵌入式 Linux BSP 与触屏智能终端系统。项目完整打通 **BootROM → U-Boot → Linux 6.1 + 设备树 → BusyBox 外层引导 → Debian 12 ARM64 → 1024 × 600 Qt Quick 桌面（v17）** 全栈链路，并集成 **18 路硬件外设、RK3568 NPU 视觉推理、中英双语流式语音助手、红外遥控与语音播报、公网远程桌面管理及签名应用 OTA 回退**。
+基于 **野火 LubanCat 2N（RK3568，V3R0）** 从零搭建的嵌入式 Linux BSP 与触屏智能终端系统。项目完整打通 **BootROM → U-Boot → Linux 6.1 + 设备树 → BusyBox 外层引导 → Debian 12 ARM64 → 1024 × 600 Qt Quick 桌面** 全栈链路，并集成 **C++ 零拷贝硬件视觉管线（V4L2 DMA-BUF → RGA2 → RKNN + MPP H.264）、18 路硬件外设、中英双语流式语音助手、红外遥控与语音播报、公网远程桌面管理及签名应用 OTA 回退**。
 
-[功能演示](#核心功能展示) · [硬件与接线](#硬件适配与外设清单) · [启动优化](#启动速度优化) · [调试复盘](#工程调试复盘) · [架构与构建](#系统架构与源码构建) · [高清接线总图](docs/wiring/项目接线图.png)
+[零拷贝视觉管线](#1-c-零拷贝硬件视觉管线v4l2-dma-buf--rga2--rknn--mpp-h264) · [功能演示](#核心功能展示) · [硬件与接线](#硬件适配与外设清单) · [启动优化](#启动速度优化) · [调试复盘](#工程调试复盘) · [架构与构建](#系统架构与源码构建) · [高清接线总图](docs/wiring/项目接线图.png)
 
 ![LubanCat 2N 上的 1024 × 600 Qt Quick 触屏桌面首页](docs/screenshots/home.jpg)
 
@@ -12,8 +12,8 @@
 
 | 维度 | 核心能力 |
 | --- | --- |
-| **底层 BSP 与启动链** | 从公开组件构建 U-Boot、Linux 6.1 与板级设备树；eMMC 启动，支持 `rkstop` 1 秒串口恢复与帧缓冲提前亮壁纸，三次实板热启动首页首帧 **16.16–16.48 秒**。 |
-| **边缘 AI 与视觉** | OV8858 MIPI CSI + ISP 实时采集；RK3568 NPU 运行 **YOLOv8n** 目标检测（中文标签与置信度）；支持 HaGRID（NPU）/ MediaPipe（CPU）手势识别与板端 **AI 生图**。 |
+| **底层 BSP 与启动链** | 从公开组件构建 U-Boot、Linux 6.1 与板级设备树（已使能 RGA2、MPP VPU `rkvenc`/`vepu`/`vdpu`/`rkvdec` 与 RKNPU）；eMMC 启动，支持 `rkstop` 1 秒串口恢复与帧缓冲提前亮壁纸，实板热启动首页首帧 **16.16–16.48 秒**。 |
+| **零拷贝硬件视觉与 AI** | 自研 C++ 零拷贝视觉管线（`V4L2 DMA-BUF → RGA2 → RKNN + MPP H.264`）：1280×960 实时检测 **15.0 FPS / 37.8 ms**，整机 CPU 从 **47.9% 降至 19.2%**，自带 **30 秒内存 H.264 环形缓冲 → SD 卡 MP4 取证**、**RTSP `:8554`** 与 **浏览器 MSE `:8555`** 直播流；另支持 HaGRID/MediaPipe 手势与 AI 生图。 |
 | **18 路外设与环境值守** | 首页「外设总览」同屏刷新 18 项外设状态；涵盖温湿度、颜色、六轴、霍尔、超声波、指纹、NFC、舵机、RGB 灯带、热敏打印、扬声器、Wi-Fi/蓝牙等，内置 24 小时环境值守与异常交班记录。 |
 | **多模态交互** | 支持触屏拼音、**HX1838 红外遥控 17 键学习 + 即时中文播报**，以及 **Codex 中英双语流式语音助手**（支持查传感器、控外设、后台点歌与板端授权 root 命令执行）。 |
 | **公网远程与签名 OTA** | 手机 5G / 电脑浏览器通过公网 HTTPS 远程查看画面、监测外设与触控操作；Qt 应用支持 **RSA/SHA-256 签名 OTA 升级**，启动失败或 60 秒未就绪自动回退上一版。 |
@@ -25,7 +25,38 @@
 
 > 以下保留主要功能的实机画面与录屏（点击图片可查看原图）；各单模块外设子页面及逐针实测详情见 [外设型号与接线表](docs/wiring/README.md) 和 [接线复核说明](docs/wiring/接线复核说明.md)。
 
-### 1. 边缘视觉推理与板端 AI 生图
+### 1. C++ 零拷贝硬件视觉管线（V4L2 DMA-BUF → RGA2 → RKNN + MPP H.264）
+
+针对旧版 Python/管道/磁盘 JPEG 路径 CPU 占用高、单帧延迟 118 ms 且无法同时录流的问题，在设备树启用 RK3568 片上 **RGA2 2D 引擎** 与 **MPP VPU 硬编解码器**（并解决内置 RGA 驱动因 `RK3568_PD_RGA` 延迟探测导致的初始化竞态），在 [bsp-bringup/vision-pipeline/](bsp-bringup/vision-pipeline) 用 C++ 实现了多路分发的零拷贝硬件视觉管线，并在 Qt「视觉与 AI → 硬件视觉管线」提供独立控制与实时遥测页面：
+
+```text
+OV8858 + RKISP (1280×960 NV12, VIDIOC_EXPBUF 导出 4×DMA-BUF fd)
+   ├─▶ [零拷贝] RGA2 (improcess) ─▶ RKNN 双缓冲 DRM-GEM DMA-BUF fd ─▶ 异步 YOLOv8n NPU 推理 (rknn_set_io_mem)
+   ├─▶ [零拷贝] MPP rkvenc (EXT_DMA) ─▶ 1280×960 H.264 High@L3.1 硬件编码
+   │      ├─▶ 30 秒内存 H.264 环形缓冲 ─▶ 手动/AI 自动触发 ─▶ 自研 ISO BMFF MP4 封装写 SD 卡
+   │      ├─▶ 内置 RTSP 服务器 (TCP/UDP RFC 6184 H.264 RTP, :8554)
+   │      └─▶ 内置 HTTP fMP4 (MSE) 浏览器实时流与 Web 控制台 (:8555)
+   └─▶ RGA2 (NV12 → 640×480 BGRA8888 CMA) ─▶ 双缓冲共享内存 (/dev/shm) ─▶ Qt VisionShmPreview
+```
+
+![Qt 硬件视觉管线实机运行画面：1280×960 15.0 FPS、NPU 39.0 ms、RGA2 2.69 ms、MPP H.264 8.04 ms，并完成 SD 卡 2.0 MB MP4 存盘（写入 44 ms）](docs/screenshots/vision-pipeline.jpg)
+
+#### 实板同条件 10 秒改造前后对比（完整记录见 [BENCHMARK_REPORT.md](bsp-bringup/vision-pipeline/BENCHMARK_REPORT.md)）
+
+| 对比指标 | 改造前（Python + `camera-frames` + `rknn_yolov8_demo`） | 改造后（C++ V4L2 DMA-BUF → RGA2 → RKNN + MPP H.264） | 实测变化 |
+| --- | --- | --- | --- |
+| **整机 4 核 CPU 占用** | **47.9%** | **19.2%** | **降低 59.9%**（绝对降 28.7%） |
+| **后端采集/预处理/AI/硬编 CPU**（单核=100%） | **93.2%**（46.2% + 47.0%） | **16.6%**（单进程全包） | **降低 82.2%（5.6× 降载）** |
+| **Qt `main.py` 主进程 CPU**（单核=100%） | **91.8%** | **52.7%** | **降低 42.6%** |
+| **AI 单帧端到端延迟** | **117–119 ms** | **37.83 ms** 推理 + **2.72 ms** RGA2 = **40.55 ms** | **延迟降低 65.6%（快 2.91×）** |
+| **实测 AI 检测帧率 / 分辨率** | ~6–7 FPS @ 640×480 | **14.99 FPS @ 1280×960 HD**（与相机 1:1 零丢帧） | **吞吐 >2.1×、像素量 4×** |
+| **MPP H.264 硬编 / 环形缓冲 / 推流** | 无 | **8.04 ms/帧（1.21 Mbps）· 30s 缓冲（4.3 MB）· 44 ms 写 SD 卡 MP4 · RTSP `:8554` / MSE `:8555`** | **新增工业级闭环能力** |
+
+> 经主机 `ffprobe` 实测校验：SD 卡取证录像 `clip_20261202_051617_manual.mp4` 为标准 `mp4 / h264 High / 1280×960 / 209 帧 / 13.93 s / 15.00 fps`；`rtsp://172.27.64.2:8554/live` 与 `http://172.27.64.2:8555/stream.mp4` 均通过实时拉流校验。
+
+---
+
+### 2. 边缘视觉推理与板端 AI 生图
 
 - **NPU 目标检测**：接通 OV8858 MIPI CSI 与 ISP（校正预览偏色、亮部紫块与画面比例），在 RK3568 NPU 上运行 YOLOv8n 实时推理，界面同步输出检测框、中文类别、置信度与推理耗时。同入口还集成 HaGRID（NPU）与 MediaPipe（CPU）手势识别。
 - **AI 生图工作台**：支持触屏输入、按住语音听写或「随机生成」（独立配置 `gpt-image-2.5`），生成的 1024 × 600 JPEG 自动进入壁纸库，可直接设为桌面/开机壁纸或发送至热敏打印机。
@@ -36,7 +67,7 @@
 
 ---
 
-### 2. 18 路外设总览与工作间环境值守
+### 3. 18 路外设总览与工作间环境值守
 
 - **首页外设总览**：同屏聚合 18 项传感器、执行器与接口状态。有实时数据或在线的设备自动排前，控制类接口次之，离线项置后；状态即时刷新，顺序变更带 5 秒防抖。
 - **工作间环境值守**：开机后每 30 秒后台采样 DHT11，展示 24 小时温湿度范围、趋势及有效采样率；支持在「工作间」与「干燥柜观察」间切换方案，连续 3 次超限/失败触发事件、连续 2 次恢复结案，采样中断超过 90 秒单列标记，支持交接班确认与带本地时间的 CSV 导出（数据留存 eMMC，采样保留 30 天、已结案事件保留 90 天）。
@@ -49,7 +80,7 @@
 
 ---
 
-### 3. Codex 中英语音助手、红外遥控与本地终端
+### 4. Codex 中英语音助手、红外遥控与本地终端
 
 - **Codex 语音对话**：板端语音识别、AI 生图听写与语音测试页共用流式中英双语 **Zipformer**（44.1 kHz 录放，16 kHz 送识别），支持同一句内中英混说、免提/耳麦线控打断朗读与后台保持会话。可直接语音查询 DHT11/网络/内核状态、控制灯带/舵机/壁纸、后台点歌；通过板屏「Codex 管理员语音」或顶栏麦克风授权后，还可执行 root 级系统诊断命令（退出会话或重启自动清除授权）。
 - **板端本地终端**：内嵌 QMLTermWidget 运行 Debian 12 ARM64 Shell，配触屏快捷键与中文拼音软键盘。
@@ -74,7 +105,7 @@
 
 ---
 
-### 4. 公网远程桌面管理（电脑浏览器 & 手机 5G）
+### 5. 公网远程桌面管理（电脑浏览器 & 手机 5G）
 
 开发板与开发机在线时，公网 HTTPS 请求经开发机 **Tailscale Funnel** 转发到板端远程网关。在板端「系统工具 → 远程控制」查看公网地址和访问码后，异地电脑浏览器或手机 5G 均可实时浏览 Qt 画面、查看外设总览并进行触控/点击操作（支持板端画面翻转而远程保持正向；终端与 Codex 管理员语音仅限板端本地显示）。
 
@@ -84,7 +115,7 @@
 
 ---
 
-### 5. 签名应用 OTA 升级、音频媒体与触屏游戏
+### 6. 签名应用 OTA 升级、音频媒体与触屏游戏
 
 - **Qt 应用 OTA 升级**：在「系统工具 → 应用 OTA 升级」检查并安装来自开发机的签名更新包。板端校验 RSA/SHA-256 清单签名与全部文件摘要后备份并重启桌面；若新版启动异常或 60 秒内未报告就绪，自动恢复上一版，也支持手动一键回退（详见 [OTA 使用与恢复机制](bsp-bringup/qt-launcher/OTA.md)）。
 - **媒体与游戏**：落雪音乐与哔哩哔哩从 SD 卡以独立 X11 会话嵌入桌面，支持后台加载与持续播放，板载扬声器、耳机与蓝牙音箱共享顶栏音量；内置自研触屏街机「星际突围」与 FC 游戏库。
@@ -162,7 +193,8 @@ BootROM ──▶ Rockchip Loader ──▶ U-Boot (1s rkstop) ──▶ Linux 6
 | 目录 | 说明 |
 | --- | --- |
 | [bsp/](bsp) · [configs/](configs) | 相对固定上游提交的 Linux 6.1 / U-Boot 源码覆盖层（设备树、PHY、ISP、IIO、rtw89）及内核、U-Boot、BusyBox 配置 |
-| [bsp-bringup/qt-launcher/](bsp-bringup/qt-launcher) | Qt Quick 桌面 QML 页面、Python 外设/AI/语音控制器、看门狗、OTA 升级器、中文输入、红外遥控与游戏 |
+| [bsp-bringup/qt-launcher/](bsp-bringup/qt-launcher) | Qt Quick 桌面 QML 页面、Python 外设/AI/语音/硬件视觉管线控制器、看门狗、OTA 升级器、中文输入、红外遥控与游戏 |
+| [bsp-bringup/vision-pipeline/](bsp-bringup/vision-pipeline) | C++ 零拷贝硬件视觉管线（V4L2 DMA-BUF + RGA2 + RKNN + MPP H.264 + 30s 环形缓冲 MP4 封装 + RTSP/HTTP-fMP4 服务器）与 [实板对比报告](bsp-bringup/vision-pipeline/BENCHMARK_REPORT.md) |
 | [bsp-bringup/edge-ai/](bsp-bringup/edge-ai) | 图像采集、RKNN 模型转换与推理脚本，及 `rknn_model_zoo` 补丁 |
 | [bsp-bringup/qt-remote-web/](bsp-bringup/qt-remote-web) | 公网远程管理浏览器端界面、鉴权网关、帧传输与触控事件转发 |
 | [bsp-bringup/board-test/tools/](bsp-bringup/board-test/tools) | 帧缓冲测试图、V4L2 采集校验与摄像头曝光调试工具 |
